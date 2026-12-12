@@ -1,0 +1,42 @@
+# Rust build output
+/target/
+**/target/
+debug/
+release/
+
+# Game files — never committed, in any form
+*.exe
+*.xex
+*.xvd
+*.iso
+*.pak
+*.bin
+/game/
+/game-files/
+
+# Shader caches and compiled pipeline libraries — never committed
+*.dxilcache
+*.pso
+*.plib
+/pipeline-cache/
+/shader-cache/
+*.cache
+
+# Captures, traces, and logs
+/captures/
+*.log
+*.dmp
+*.etl
+
+# Local configuration and secrets
+.env
+.env.*
+*.local.toml
+
+# Editor and OS noise
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
