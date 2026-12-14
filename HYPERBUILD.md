@@ -1,11 +1,15 @@
 # HYPERBUILD — build status
 
-**Status: DOCUMENTATION PHASE — build in progress VM-side (started Dec 12, 2026).**
-This repository is the public record of the hyperbuild. The development PC
-is offline for this phase; everything that can be built, researched, and
-staged without it is being done now. The build lands and gets its first
-play session the moment the PC returns, and code is published here after
-that session.
+**Status: LIVE — rebased build published and playable (Dec 13, 2026).**
+The hyperbuild was re-based onto the larp/vodka v0.7.0 architecture
+with the hyperbuild staging on top (Series-S default profile, FG 2x
+default, AC-352 vertex-range fix). Play checks 1–4 are measured in
+RESULTS.md: settled ~19–23 fps rendered / ≈38–46 presented, ~50–55
+presented played by hand. Current work: stabilising ~30 rendered
+(≈60 presented), the AC-375 PGO evaluation, and the mod-compatibility
+pass — VISE verified working; the AC-376 overlay registry gives loader
+mods a sanctioned post-FG composite point (156,300 callbacks over a
+full FG-off run, zero crashes).
 
 ## What the hyperbuild is
 

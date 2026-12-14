@@ -4,10 +4,11 @@ An independent PC port of the Xbox build of GTA 6, rebuilt around one idea:
 **get it working first, then keep making it faster while it stays working.**
 
 This repository is the public home of the hyperbuild — a ground-up
-performance pass over the whole port. It starts as a documentation repo:
-the plan, the build order, and the running status live here from day one.
-The code lands after the first play session on the new build. No game
-files, shader caches, or pipeline libraries will ever be committed here.
+performance pass over the whole port. The full build tree is published
+here: the rebased port, the hyperbuild changes on top of it, the plan,
+and the running status. Every run's measured results are recorded in
+[RESULTS.md](RESULTS.md). No game files, shader caches, or pipeline
+libraries will ever be committed here.
 
 ## Why this exists
 
@@ -44,7 +45,8 @@ A working **50–60 fps presented** on RTX 4080 Super-class hardware, with
 the full presentation stack shipped as the launcher's default profile:
 
 - Series-S-class guest profile
-- DLSS Quality upscaling (FSR Quality twin profile for AMD)
+- DLSS Performance-class upscaling in the max-frames profile (Quality
+  available; FSR twin profile for AMD)
 - Frame generation 2x with even frame pacing
 - Borderless independent-flip presentation
 
@@ -79,21 +81,57 @@ Full detail, build order, and live status: [HYPERBUILD.md](HYPERBUILD.md)
 
 | Tier | Contents |
 |------|----------|
-| **A — Presentation stack** | Series-S-class profile + DLSS Quality + FG 2x with even pacing + independent-flip presentation, shipped as the default profile (FSR twin for AMD) |
+| **A — Presentation stack** | Series-S-class profile + DLSS Performance-class + FG 2x with even pacing + independent-flip presentation, shipped as the default profile (FSR twin for AMD) |
 | **B — The rendered base** | Epoch cache for per-frame view construction (priced at 65.83 ms/frame in our own measurement); never-wait copy-back with overwrite hole-punch; per-thread heap feed queues; bind-time ownership takeover; GPU upload-heap placement; a submission bundle (texture-serial waits, AVX2 copies, shared heaps, barrier join/narrow set, empty-BVH dispatch stub) whose source measurement halved heavy-draw prep; a submit-prep batch of proven small cuts (CBV dedup, spatial watch index, lock-free range set, once-per-submission uploads) |
 | **C — GPU** | Shader optimisation stack raise (InstCombine + SimplifyCFG — measured GPU busy ~100–115 ms → ~55–63 ms on an RTX 2060 SUPER); native SM 6.2 half-precision emission (measured −4.5 ms/frame on an RX 7600); wave64 register-pressure work behind corpus censuses; opt-in hardware ray-tracing profile (guest BVH → native DXR — never default-on) |
 | **D — Session survival** | Warm pipeline manifest and played-pipeline prebuild (unwarmed drivers measured at 5.3 s per new pipeline in-game); residency tiers; streaming-budget controller; commit-on-demand heaps; verified bug fixes, starting with a wrapping 32-bit vertex-range calculation found in the current tree |
 
 ## Status
 
-**Dec 12, 2026 — documentation phase.** The three sweeps are complete and
-synthesised into the build plan; the build itself is in progress VM-side
-while the development PC is offline. The epoch-cache patch is written and
-pre-reviewed and lands first when the PC returns, followed by the Tier B
-submission work and the Tier A wiring. First play session on the
-hyperbuild is the milestone this repo documents toward; code is published
-here after that session, and this README plus HYPERBUILD.md are updated
-as work lands.
+**Dec 13, 2026 — the rebased build is live and playable.** The
+hyperbuild was re-based onto the larp/vodka v0.7.0 architecture
+(GPL-3.0) — the strongest public base in the scene — with the
+hyperbuild staging on top: Series-S as the default guest profile,
+frame generation 2x on by default, and a wrapping 32-bit vertex-range
+fix found in the base tree. The full tree is published in this repo.
+
+Measured on the target rig (Ryzen 9 9950X, RTX 4080 Super, 32 GB):
+
+- Play checks 1–4 (Dec 13): settled ~19–23 fps rendered in-world with
+  DLSS Performance + FG 2x, ≈38–46 fps presented; final-window
+  19–21 rendered (≈38–42 presented) across a full 40-minute run, no
+  crashes. Played by hand, the same build presents ~50–55 fps.
+- The frame-generation stack initially never engaged (the DLSS/FSR
+  runtime paths were not wired into the launch environment); root
+  cause found in the run logs and fixed — FG verdict and per-frame
+  generation times are now logged and verified in-world.
+- Next for frame rate: stabilise a sustained ~30 rendered (≈60
+  presented), then the PGO evaluation (AC-375). The epoch cache is
+  deliberately not ported yet — the new base instruments descriptor
+  makes and allocator resets natively, and the port is gated on that
+  measurement, per the doctrine above.
+
+### Mod compatibility (in progress)
+
+Every mod in the catalogue gets a load test on this build; verdicts
+are recorded per run in RESULTS.md. So far:
+
+| Mod | Verdict |
+|-----|---------|
+| VISE (script framework, MIT) | **Works** — 6,828 natives verified, 4/4 plugins, DX12 overlay live, hot-reload verified in-run |
+| menyoo-dx12 (test-only, closed binary — never packaged) | **Works with FG off**; menu invisible under FG 2x (see AC-376) |
+| Kerosene (MIT) | **Loads and runs** — loader chain verified, state written in-run; F4 menu not visible (see AC-376) |
+| AC-376 overlay registry (ours) | **Mechanism proven** — a sanctioned post-FG composite point for loader mods: handshake + callback registry, 156,300 callbacks over a full 40-min FG-off run, zero crashes; visual marker confirmation in progress on the FG 2x run |
+
+AC-376 exists because external overlay proxies draw successfully
+under DLSS frame generation but never reach the presented frame —
+Streamline owns presentation and offers them no composite point. The
+registry gives loader mods the same composite point the base's own
+panels use (the base F10 settings panel is visible under FG 2x; that
+was the control case).
+
+The old fork (Victory-4080Super) is closed: its final RESULTS entry
+landed Dec 12 and all work continues here.
 
 ## Rules of the repo
 
