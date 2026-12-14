@@ -238,3 +238,26 @@ Every run gets an entry. Verifiable claims only.
   visibility is being settled on the FG 2x run with a game-window-
   bounds capture. Verdict so far: mechanism works; visual proof
   pending.
+
+### 2026-12-13 — AC-376 FG 2x verification run: closeout at cap
+
+- Run: rebased diag build + ac376_testmod.dll as the only mod,
+  frame_generation=2x, 40-minute cap, ended by the queue at cap after
+  the full readout was captured (desktop 16:38 PST).
+- Callbacks fired under FG 2x for the entire run: final count 126,300
+  (handshake version 1, format 28, back buffer 1920x1080), up from
+  111,600 at poll #7. Crash scan empty; zero crashes.
+- Presented fps (larp_gpu::host tail, 00:37:35–00:38:31Z): 49.1–60.2 fps,
+  mostly 57–60. Game window in-world and presenting throughout
+  (hwnd title carried live fps + draws/frame; captures show a real
+  in-world scene).
+- The magenta marker was NOT present in any correct game-rect capture
+  (polls #5, #6, #7: magenta-ish pixels 0 of 921,600 sampled each,
+  strict top-left 600x300 full-res scan 0). Verdict: the overlay
+  callback mechanism fires under FG 2x and the build presents in-world
+  at ~55–60 presented fps crash-free, but marker visibility in the
+  presented frame remains UNPROVEN — CopyFromScreen does not show it,
+  so either the composite lands after the captured present path or the
+  FG-composited surface is not visible to that capture route. Open
+  AC-376 item: a capture route that sees the FG composite, or an
+  in-engine readback.
