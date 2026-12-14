@@ -1,9 +1,10 @@
-# Victory — Hyperbuild
+# Xanax
 
 An independent PC port of the Xbox build of GTA 6, rebuilt around one idea:
 **get it working first, then keep making it faster while it stays working.**
 
-This repository is the public home of the hyperbuild: the full build
+This project is **Xanax** (renamed Dec 14, 2026; formerly
+Victory-Hyperbuild). This repository is the public home of Xanax: the full build
 tree (the port, the launcher, the mod loader), the changes made on top
 of the base, and the measured record of every run — [RESULTS.md](RESULTS.md).
 No game files, shader caches, or pipeline libraries are committed here;
@@ -51,7 +52,7 @@ release gets harder to delay.
 
 ## Architecture
 
-The hyperbuild is an independent build on the **vodka v0.7.0**
+Xanax is an independent build on the **vodka v0.7.0**
 architecture (the larp D3D12 compatibility layer: guest Xbox Series
 title on Windows, Direct3D 12, Rust). Base tree: upstream v0.7.0
 (ad61e457) plus this project's own commits. GPL-3.0 throughout.

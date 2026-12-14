@@ -1,5 +1,7 @@
-# RESULTS — Victory-Hyperbuild (rebased line)
+# RESULTS — Xanax (rebased line)
 
+Project renamed to Xanax on Dec 14, 2026 (formerly Victory-Hyperbuild);
+entries before the rename were recorded under the old name.
 Every run gets an entry. Verifiable claims only.
 
 ### 2026-12-13 — Rebased build (vodka v0.7.0 base, ad61e45) — gate + play checks 1–4
