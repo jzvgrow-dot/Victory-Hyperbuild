@@ -8,7 +8,7 @@
 //! (host present and DLSS frame generation's presents) — with the open
 //! command list and the back buffer in the copy-destination state.
 //!
-//! The callback copies a solid magenta block (160x40 px at offset 24,24)
+//! The callback copies a solid magenta block (480x120 px at offset 24,24)
 //! into the back buffer and appends evidence lines to a log file:
 //! `AC376_TESTMOD_LOG` when set, else `ac376-testmod.log` beside the DLL's
 //! host process working directory. A marker visible in a desktop capture
@@ -73,8 +73,8 @@ pub extern "C" fn LarpOverlayHandshake(handshake: *const OverlayHandshake) {
     log_line("ac376-testmod: registered");
 }
 
-const MARKER_W: u32 = 160;
-const MARKER_H: u32 = 40;
+const MARKER_W: u32 = 480;
+const MARKER_H: u32 = 120;
 const MARKER_X: u32 = 24;
 const MARKER_Y: u32 = 24;
 
