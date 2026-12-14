@@ -22,12 +22,15 @@ const FFX_HDR: u32 = 1 << 0;
 const GIVE_UP_AFTER: u64 = 30;
 
 // Tequila 94e3ef8 lets fades reuse guides for up to 600 frames. These
-// caches hold title addresses, not resource identities. Allow a tighter
-// window but never extend the existing four-frame lifetime.
-const MAX_FRESH_FRAMES: u64 = 4;
+// caches hold title addresses, not resource identities. The four-frame
+// lifetime stays the default; `LARP_RR_FRESH_FRAMES` may set a tighter
+// window, or a longer one (up to 600) only when set explicitly, for a
+// hitch test across cutscenes and fades.
+const DEFAULT_FRESH_FRAMES: u64 = 4;
+const MOST_FRESH_FRAMES: u64 = 600;
 
 fn guide_age_limit(value: &str) -> u64 {
-    value.trim().parse::<u64>().unwrap_or(MAX_FRESH_FRAMES).clamp(1, MAX_FRESH_FRAMES)
+    value.trim().parse::<u64>().map_or(DEFAULT_FRESH_FRAMES, |n| n.clamp(1, MOST_FRESH_FRAMES))
 }
 
 fn fresh_frames() -> u64 {
@@ -648,12 +651,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fade_override_can_only_shorten_the_guide_lifetime() {
-        for value in ["", "invalid", "-1", "4", "30", "600"] {
+    fn fade_override_keeps_four_frames_unless_set_explicitly() {
+        for value in ["", "invalid", "-1", "4"] {
             assert_eq!(guide_age_limit(value), 4);
         }
         assert_eq!(guide_age_limit(" 2 "), 2);
         assert_eq!(guide_age_limit("0"), 1);
+        assert_eq!(guide_age_limit("30"), 30);
+        assert_eq!(guide_age_limit("600"), 600);
+        assert_eq!(guide_age_limit("601"), 600);
     }
 
     #[test]

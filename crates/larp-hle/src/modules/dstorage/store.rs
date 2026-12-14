@@ -656,6 +656,12 @@ impl Drop for Kept {
 }
 
 impl Wanted<'_> {
+    /// Whether the store may hold the request's result (or its index is
+    /// busy): the read-ahead leaves such a read to the store.
+    pub(super) fn may_be_cached(&self) -> bool {
+        STORE.get().is_some_and(|store| store.index.try_read().map_or(true, |index| index.contains_key(&self.key)))
+    }
+
     /// The stored result, checked, if there is one.
     pub(crate) fn get(&self) -> Option<Stored> {
         if STATE.load(Acquire) != READY {

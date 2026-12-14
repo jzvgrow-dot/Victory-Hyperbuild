@@ -265,6 +265,10 @@ pub fn run(
     crate::subrender::recording_threads(&hash, image.base());
     // SAFETY: the image matches the original hash and the title has not started.
     unsafe { crate::subrender_order::install(image.base()) };
+    // SAFETY: the mapped image, its size from its headers; the title has not started.
+    unsafe { crate::gi_ultra::install(image.base(), image.info().size_of_image as usize) };
+    // Before the title runs: one byte-checked code patch (`LARP_HAIR_TILE_SHADOWS=off` leaves it out).
+    crate::hair::install(image.base(), image.info().size_of_image as usize);
     bvh_builder(&image, &hash)?;
     crate::hooks::constant_uploads(&hash, image.base());
     crate::hooks::fence_wait(&hash, image.base());
