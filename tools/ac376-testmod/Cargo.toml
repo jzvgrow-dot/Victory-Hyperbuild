@@ -1,0 +1,20 @@
+[package]
+name = "ac376-testmod"
+version = "0.1.0"
+edition = "2021"
+description = "AC-376 Phase 1 evidence mod: takes the LarpOverlayHandshake, registers an overlay callback, draws a magenta marker block into the back buffer's top-left corner at the sanctioned composite point, and logs handshake + callback invocations to a file."
+license = "GPL-3.0-only"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+windows = { version = "0.62.2", features = [
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi_Common",
+] }
+
+[profile.release]
+lto = "fat"
+
+[workspace]
