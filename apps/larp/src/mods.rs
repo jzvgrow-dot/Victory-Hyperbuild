@@ -13,6 +13,13 @@
 //! The `.asi` files beside a plugin host ([`ASI_HOSTS`], ViceHook) are left
 //! to that host, which loads them itself once it has loaded; if it fails to
 //! load, they are loaded here as without it.
+//!
+//! AC-376 Phase 1: a mod that exports `LarpOverlayHandshake` is called with
+//! an [`OverlayHandshake`] right after it loads, carrying this layer's
+//! overlay registry entry point. Registering through it gets the mod
+//! composited at the sanctioned post-frame-generation composite point
+//! (see `larp_gpu::overlay::register_external`). A mod without that export
+//! is loaded exactly as before.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -33,12 +40,29 @@ enum ModEvent {
     LeftToHost { asi: PathBuf, host: PathBuf },
 }
 
+/// AC-376 Phase 1: the registration struct handed to a mod's
+/// `LarpOverlayHandshake` export. `version` is 1; `register_external` is
+/// `larp_gpu::overlay::register_external` itself, typed as the registrar
+/// so a mod receives the exact entry point it calls with its callback.
+#[repr(C)]
+pub struct OverlayHandshake {
+    pub version: u32,
+    pub register_external: larp_gpu::overlay::RegisterExternal,
+}
+
+type OverlayHandshakeFn = extern "C" fn(*const OverlayHandshake);
+
+fn overlay_handshake() -> OverlayHandshake {
+    OverlayHandshake { version: 1, register_external: larp_gpu::overlay::register_external }
+}
+
 #[cfg(windows)]
 fn load_library(path: &Path) -> Result<(), u32> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn LoadLibraryW(name: *const u16) -> *mut std::ffi::c_void;
+        fn GetProcAddress(module: *mut std::ffi::c_void, name: *const u8) -> *mut std::ffi::c_void;
         fn GetLastError() -> u32;
     }
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
@@ -46,10 +70,21 @@ fn load_library(path: &Path) -> Result<(), u32> {
     let handle = unsafe { LoadLibraryW(wide.as_ptr()) };
     if handle.is_null() {
         // SAFETY: plain query of this thread's last error.
-        Err(unsafe { GetLastError() })
-    } else {
-        Ok(())
+        return Err(unsafe { GetLastError() });
     }
+    // AC-376: offer the overlay handshake. An absent export is the normal
+    // case for existing mods and changes nothing about their load.
+    // SAFETY: a NUL-terminated export name; the module stays loaded, so a
+    // non-null result is a live function of the documented signature.
+    let proc = unsafe { GetProcAddress(handle, b"LarpOverlayHandshake\0".as_ptr()) };
+    if !proc.is_null() {
+        // SAFETY: per the AC-376 contract, the export has this signature.
+        let handshake_fn: OverlayHandshakeFn = unsafe { std::mem::transmute(proc) };
+        let handshake = overlay_handshake();
+        handshake_fn(&handshake);
+        tracing::info!(path = %path.display(), "mod took the overlay handshake (AC-376)");
+    }
+    Ok(())
 }
 
 #[cfg(not(windows))]
@@ -239,8 +274,18 @@ pub fn load_mods() {
 
 #[cfg(test)]
 mod tests {
-    use super::{ModEvent, load_folders};
+    use super::{ModEvent, load_folders, overlay_handshake};
     use std::path::PathBuf;
+
+    #[test]
+    fn overlay_handshake_carries_the_registry_entry_point() {
+        let handshake = overlay_handshake();
+        assert_eq!(handshake.version, 1);
+        assert_eq!(
+            handshake.register_external as usize,
+            larp_gpu::overlay::register_external as usize
+        );
+    }
 
     fn run(folders: Vec<Vec<&str>>, fail: &[&str]) -> Vec<ModEvent> {
         let folders = folders.into_iter().map(|f| f.into_iter().map(PathBuf::from).collect()).collect();

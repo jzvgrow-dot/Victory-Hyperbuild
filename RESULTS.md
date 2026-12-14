@@ -55,6 +55,16 @@ Every run gets an entry. Verifiable claims only.
   2x) with earlier spikes of 51–60 rendered; vehicle entry worked, keyboard
   driving did not (vehicle controls read the gamepad path). Player verdict:
   "the best we have got so far."
+- Run 4 closeout (13:15 MST): the run reached its 40-minute cap and was
+  ended by the queue only after the final readout was captured; no crash.
+  Final log 321,791,170 bytes, preserved on the desktop. Final-window
+  Meter series (last 15 samples): rendered 21.0, 19.9, 20.9, 20.1, 10.8,
+  20.9, 19.4, 20.0, 19.3, 19.4, 19.3, 11.4, 17.8, 20.3, 20.3 fps
+  (47.7–51.9 ms/frame settled, dips to 87.6–92.5 ms while streaming) —
+  settled ~19–21 rendered, ≈38–42 presented at DLSS FG 2x in that final
+  window, below the earlier ~22–23.5 settled window. Queue 1(e) is
+  therefore closed: gate green (runtime scope), playable base confirmed,
+  stable presented 60 NOT held.
 
 - Verdict (two claims, kept separate):
   1. Working, playable base: YES — in-world, save transplant playing, on-foot
@@ -63,3 +73,168 @@ Every run gets an entry. Verifiable claims only.
      with dips while areas stream in. Raising and stabilising fps is the
      standing next work, ahead of the mod-compatibility pass (queue 1(f))
      and AC-375 PGO evaluation.
+
+### 2026-12-13 — Queue 1(f) Kerosene load test (rebased diag build)
+
+- Build: same diag vodka.exe as play checks 1–4 (36,892,160 bytes),
+  Series-S, DLSS Performance + FG 2x, launched 13:39 MST, ended by the
+  queue inside the 40-minute cap after the readout; no crash; final
+  game log 42,489,216 bytes preserved on the desktop.
+- Install correction: Kerosene was first staged into target\release,
+  but the loader reads mods beside the executable, so the verified
+  files were copied into target\diag (xinput1_4.dll 173,056 B,
+  mods\Kerosene.asi 3,614,208 B, mods\ViceHook.dll 937,472 B).
+- Loader chain VERIFIED: the game log records ViceHook.dll loaded and
+  Kerosene.asi handed to ViceHook; ViceHookLoader.log records ViceHook
+  loaded into the xinput1_4.dll proxy beside the exe.
+- Kerosene RUNS: mods\Kerosene\state.ini was written in-run with the
+  story-model tracking populated. In-world confirmed by screenshot.
+- Menu NOT visible: F4 pressed twice (foreground window verified),
+  screenshots show the world with no Kerosene menu. Verdict:
+  needs-runtime-work on the menu surface — AC-376 (DX12 overlay
+  contract) and/or F4 input delivery to ViceHook. Full record:
+  mod-compat-kerosene-test-2026-12-13.md in the build workspace.
+
+## 2026-12-13 — Queue 1(f) VISE load test: WORKS
+
+- Build: rebased diag vodka.exe (36,892,160 B) with VISE Runner Bundle
+  0.5.0 installed beside it per its drop-in layout (13:52 MST install
+  record; all file sizes verified).
+- Run: launched 13:59 MST via ViseTest1402 (Series-S, DLSS
+  Performance + FG 2x), PID 8292; account picker cleared by a remote
+  Enter press with the foreground hwnd verified; ended by the queue
+  inside the 40-minute cap after the readout (final game log
+  37,641,330 bytes, no crash).
+- VISE core: booted from vise.ini (tick_hz=60, Luau watch on, overlay
+  on); native map 6,829 entries, profile matched to
+  game_scarlett_master.exe build 1.0.2.1; live native verification
+  6,828 verified / 1 skipped (VISE's own stub-hash skip).
+- Plugins: 4 of 4 loaded, 0 failed — vise-luau, vise-menu, vise-mnk,
+  vise-vfs. DX12 ImGui overlay installed; vise-menu live tick
+  reported a real in-world ped position.
+- Script: heartbeat.luau live — heartbeat #1..#73 at ~1/s after the
+  picker cleared. Hot-reload verified: an in-run edit to
+  heartbeat.luau produced a second "heartbeat ready" line and a fresh
+  heartbeat sequence restarting at #1, running to #151 by closeout.
+- Verdict: VISE WORKS on our build (first "works" of the 1(f) pass;
+  Kerosene remains needs-runtime-work on AC-376/377 surfaces).
+  Full record: mod-compat-vise-test-2026-12-13.md in the build tree.
+
+## 2026-12-13 — Queue 1(f) menyoo-dx12 load test, FG off: WORKS
+
+- Build: rebased diag vodka.exe (36,892,160 B) with menyoo-dx12
+  v4.2.7 installed beside it per its bundle docs (14:17 MST install
+  record; dxgi.dll 12,084,224 B, menyooStuff 836 files verified).
+  TEST ONLY per the Step-0 licence audit — never packaged.
+- Run: launched 14:24 MST via MenyooTest1422 (Series-S, DLSS paths
+  as in run 4, LARP_FRAME_GENERATION=off set explicitly), PID 28604;
+  account picker confirmed by screenshot and cleared by a remote
+  Enter press with the foreground hwnd verified; ended by the queue
+  inside the 40-minute cap after the readout (final game log
+  40,051,394 bytes, no crash).
+- Proxy log (menyoo_proxy.log, 1,847 bytes, no errors): dxgi proxy
+  loaded and chained to System32, input hooks active, attached with
+  rvas_count=1610, swapchain Present active ("overlay ready"),
+  target PE hook installed, first overlay composite drew=true at
+  1920x1080.
+- Menu: F7 pressed with the foreground hwnd verified; the log then
+  records "First open-menu frame drawn ... drew=true", and the
+  screenshot (menyoo-shot-f7-1429.png in the build tree) shows the
+  MENYOO v4.2.7 menu open in-world over the prison scene.
+- Verdict: menyoo WORKS on our build with FG off — the AC-376 probe
+  proper passes for the menyoo-class DX12 overlay path; AC-376
+  stays open for the Kerosene/ViceHook shape only. Full record:
+  mod-compat-menyoo-test-2026-12-13.md in the build tree.
+
+## 2026-12-13 — Queue 1(f) menyoo-dx12 load test, FG 2x: NEEDS-RUNTIME-WORK (menu not visible under FG)
+
+- Build: rebased diag vodka.exe (36,892,160 B) with menyoo-dx12
+  v4.2.7 beside it (dxgi.dll 12,084,224 B, menyooStuff 838 files);
+  VISE verified stashed. TEST ONLY — never packaged.
+- Run: launched 14:33 MST via Menyoo2Test1427 (Series-S, DLSS paths
+  as run 4, LARP_FRAME_GENERATION=2x explicitly), PID 29692; FG
+  confirmed on from the run's own logs (frame_generation=2x fixed by
+  the environment; "DLSS frame generation: on"). Account picker
+  confirmed by screenshot and cleared by remote Enter (foreground
+  hwnd verified = swapchain hwnd); ended by the queue inside the
+  40-minute cap (final game log 58,589,288 bytes, no crash).
+- Proxy log (1,847 bytes, no errors): identical chain to the FG-off
+  pass — proxy loaded/chained, hooks active, rvas_count=1610,
+  Present active, first overlay composite drew=true, and after F7
+  "First open-menu frame drawn ... drew=true".
+- Divergence: the menu is NOT visible in any of 10 desktop captures
+  (F7 screenshot, a second screenshot, an 8-frame burst at 250 ms)
+  showing the live in-world scene, where the FG-off run showed the
+  menu in a single capture.
+- Verdict: menyoo loads and draws under FG 2x, but its menu is not
+  usably visible on the presented output — AC-376 gains an FG-on
+  overlay-visibility facet. Full record:
+  mod-compat-menyoo-fg2x-test-2026-12-13.md in the build tree.
+
+## 2026-12-13 — Queue 1(f) AC-376 FG 2x control probe: base panel VISIBLE, menyoo still buried — external-proxy-specific
+
+- Build/run: same rebased diag vodka.exe (36,892,160 B) + menyoo-dx12
+  v4.2.7, VISE stashed; launched 14:48 MST via Menyoo3Test1447
+  (Series-S, LARP_FRAME_GENERATION=2x), PID 6564; FG confirmed on from
+  the run's own logs ("DLSS frame generation: on"). Picker confirmed
+  by screenshot, cleared by remote Enter (foreground = swapchain
+  hwnd); ended by the queue inside the 40-minute cap (final game log
+  78,192,502 bytes, no crash).
+- CONTROL (Jake's F9/F10 amendment): the base's own F10 settings panel
+  is VISIBLE under FG 2x (screenshot shows the full Settings panel,
+  "Frame generation 2x / dlss", over the live world). F9 HUD shot
+  showed no HUD elements — inconclusive for F9 alone; F10 settles the
+  control question.
+- Menyoo: proxy log (1,845 bytes, zero errors) again records "First
+  open-menu frame drawn drew=true" after F7, but a 16-frame burst at
+  100 ms timed to the F7 press shows no menu (frames 3 and 10
+  inspected; live world only).
+- Verdict: CONFIRMED external-proxy-specific — our panel composites
+  post-FG and presents; the proxy's Present-hook draw executes but
+  never reaches the presented output under DLSS FG 2x. AC-376 moves
+  to build work: a sanctioned post-FG composite point for loader/proxy
+  overlays. Full record: mod-compat-ac376-fg-control-probe-2026-12-13.md
+  in the build tree.
+
+## 2026-12-13 — AC-376 Phase 1: overlay callback registry + loader handshake (gate green)
+
+- Diagnosis: external overlay proxies (dxgi.dll Present hooks) draw
+  successfully under DLSS frame generation but never reach the
+  presented output — Streamline owns presentation and there is no
+  sanctioned post-FG composite point for loader mods. The base's own
+  panels composite inside overlay::record and DO present (F10 control).
+- Build: overlay.rs gains an external callback registry
+  (register_external / external_shown); registered callbacks are
+  invoked inside record() after the base panels, at the one composite
+  point both the FG path (dlssfg streamline_frame) and the non-FG path
+  (host present) share. Both call sites widened from shown() to
+  shown() || external_shown(). mods.rs gains the LarpOverlayHandshake
+  export lookup: a mod DLL exporting it receives the registry entry
+  point (handshake version 1) at load. Mods without the export load
+  exactly as before.
+- A first-party test mod (tools/ac376-testmod) performs the handshake
+  and registers a magenta-marker callback with a per-frame log.
+- Gate (desktop, D:\\victory-rebase-gate): full runtime check green
+  (all crate suites, 0 failures, incl. the new handshake unit test),
+  diag build green (vodka.exe 27,759,104 B), test mod builds
+  (ac376_testmod.dll 111,616 B).
+- First live attempt crashed at startup: record() passed windows-crate
+  wrapper addresses instead of raw COM interface pointers to external
+  callbacks. Fixed by extracting the raw pointers before invocation;
+  gate re-run fully green.
+
+## 2026-12-13 — AC-376 FG-off verification run: 156,300 callbacks, crash-free
+
+- Run: rebased diag build + ac376_testmod.dll as the only mod,
+  frame_generation forced off, 40-minute cap, ended by the queue at
+  cap. Handshake succeeded at load (version 1, format 28,
+  back buffer 1920x1080).
+- Callbacks fired every presented frame for the entire run: final
+  count 156,300, zero crashes, crash scan empty. The registry +
+  handshake mechanism is proven live on the non-FG path.
+- The magenta marker was NOT visually confirmed: the game sat paused
+  behind the desktop in every capture and the multi-monitor
+  virtual-screen grab did not read the game's output surface. Marker
+  visibility is being settled on the FG 2x run with a game-window-
+  bounds capture. Verdict so far: mechanism works; visual proof
+  pending.

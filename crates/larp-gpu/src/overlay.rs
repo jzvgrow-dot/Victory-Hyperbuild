@@ -794,6 +794,8 @@ fn changed_panel(place: Place, drawn: u64) -> Option<(u64, Panel)> {
 }
 
 pub(crate) use copy::record;
+/// AC-376 Phase 1: the external overlay callback contract for mods.
+pub use copy::{ExternalRecord, RegisterExternal, external_shown, register_external};
 use copy::{Output as CornerOutput, Prepared, prepare_corner};
 
 /// The copy of the drawn panel into the back buffer (D3D12).
@@ -804,6 +806,54 @@ mod copy {
     use windows::Win32::Graphics::Dxgi::Common::*;
 
     use super::{Look, PLACES, Panel, Picture, Place, SLOTS, Texel, changed_panel, encode, perf, raster, scale, size};
+
+    /// AC-376 Phase 1: an external overlay record callback, registered by a
+    /// loader-loaded mod through the `LarpOverlayHandshake` export (see
+    /// `apps/larp/src/mods.rs`). Invoked inside [`record`] — the one point
+    /// both present paths (host present and frame generation's presents)
+    /// composite through — with the open list and the back buffer in the
+    /// copy-destination state, after this layer's own panels. The callback
+    /// records its own drawing into `list` against `back`; any resource it
+    /// copies from is its own to keep alive until the list has run.
+    /// `list`/`back` are `ID3D12GraphicsCommandList`/`ID3D12Resource`
+    /// pointers; `format` is the `DXGI_FORMAT` value of the back buffer.
+    pub type ExternalRecord = extern "C" fn(
+        list: *const std::ffi::c_void,
+        back: *const std::ffi::c_void,
+        format: u32,
+        width: u32,
+        height: u32,
+    );
+
+    /// AC-376 Phase 1: the registrar handed to mods in the overlay
+    /// handshake — the type of [`register_external`] itself.
+    pub type RegisterExternal = extern "C" fn(ExternalRecord);
+
+    static EXTERNAL: Mutex<Vec<ExternalRecord>> = Mutex::new(Vec::new());
+
+    /// Registers an external overlay callback (AC-376). Inert until a mod
+    /// registers; the no-mod present path only reads the empty registry.
+    pub extern "C" fn register_external(callback: ExternalRecord) {
+        EXTERNAL.lock().unwrap_or_else(|e| e.into_inner()).push(callback);
+    }
+
+    /// Whether any external callback is registered. The present paths gate
+    /// their `record` call on a panel showing; this widens that gate so a
+    /// registered mod is composited even when no panel of ours is up.
+    pub fn external_shown() -> bool {
+        !EXTERNAL.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+    }
+
+    /// The registered external callbacks, copied out so a callback that
+    /// registers another cannot deadlock the registry.
+    fn external_callbacks() -> Vec<ExternalRecord> {
+        EXTERNAL.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    #[cfg(test)]
+    pub(super) fn external_count() -> usize {
+        EXTERNAL.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
 
     /// A place's drawn panel: an upload buffer laid out as a texture of the
     /// back buffer's format, for one output, and the number of the panel in
@@ -953,6 +1003,23 @@ mod copy {
             .filter(|&&place| SLOTS[place as usize].shown.load(std::sync::atomic::Ordering::Acquire))
             .filter_map(|&place| record_one(host, list, back, format, texel, width, height, place))
             .collect();
+        // AC-376: external callbacks record after our own panels, into the
+        // same list and back buffer, on both present paths (this function is
+        // their only composite point). Empty registry = no change.
+        for callback in external_callbacks() {
+            // The contract hands over the COM interface pointers
+            // themselves, not the addresses of the windows-crate wrapper
+            // structs: a callback transmutes the value it receives into
+            // the interface, so the value must be the interface pointer
+            // the wrapper holds (the same `transmute_copy` extraction
+            // `record_prepared` uses for `pResource`). Passing
+            // `list as *const _` here instead made the first external
+            // callback call through a garbage vtable (AC-376 FG-off run,
+            // Dec 13: 0xc0000005 on the first present).
+            let list_raw: *const std::ffi::c_void = unsafe { std::mem::transmute_copy(list) };
+            let back_raw: *const std::ffi::c_void = unsafe { std::mem::transmute_copy(back) };
+            callback(list_raw, back_raw, format.0 as u32, width, height);
+        }
         (!buffers.is_empty()).then_some(buffers)
     }
 
@@ -1034,6 +1101,28 @@ mod copy {
         // the list has run.
         unsafe { list.CopyTextureRegion(&to, x, y, 0, &from, None) };
         Some(buffer.clone())
+    }
+
+    #[cfg(test)]
+    mod external_registry_tests {
+        use super::{external_count, external_shown, register_external};
+
+        extern "C" fn marker(
+            _list: *const std::ffi::c_void,
+            _back: *const std::ffi::c_void,
+            _format: u32,
+            _width: u32,
+            _height: u32,
+        ) {
+        }
+
+        #[test]
+        fn registering_a_callback_makes_external_shown() {
+            let before = external_count();
+            register_external(marker);
+            assert_eq!(external_count(), before + 1);
+            assert!(external_shown());
+        }
     }
 
     #[cfg(test)]
