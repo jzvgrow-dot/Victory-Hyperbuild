@@ -56,6 +56,11 @@ architecture (the larp D3D12 compatibility layer: guest Xbox Series
 title on Windows, Direct3D 12, Rust). Base tree: upstream v0.7.0
 (ad61e457) plus this project's own commits. GPL-3.0 throughout.
 
+**Naming (2026-12-14):** the game binary is `xanax.exe` and the
+launcher is Xanax throughout. Both were renamed from their upstream
+names (`vodka.exe`, VODKA) on 2026-12-14; run records below from
+before that date name the binary as it was built at the time.
+
 What this project changed on top of the base, in the tree today:
 
 - **AC-352 rect-range fix** — a wrapping 32-bit vertex-range

@@ -161,7 +161,7 @@ test('shader preparation modes are available in Advanced and use translated labe
     const labels = field.choices.map(([, label]) => catalog[label])
     assert.ok(labels.every(label => label?.trim()), code)
     assert.equal(new Set(labels).size, 3, code)
-    assert.ok(catalog['Balanced requires a newer vodka.exe. Update or choose Fast or Full.']?.includes('vodka.exe'), code)
+    assert.ok(catalog['Balanced requires a newer xanax.exe. Update or choose Fast or Full.']?.includes('xanax.exe'), code)
   }
 })
 
@@ -259,8 +259,8 @@ function requiredMessages() {
   const nativeSources = ['main', 'process', 'runtimes', 'pcsetup', 'save_import']
     .map(name => read('../src-tauri/src/' + name + '.rs')).join('\n')
   for (const message of [
-    "The driver's shader heap is raised for vodka.exe (fewer 0x887A0005 device resets).",
-    "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.",
+    "The driver's shader heap is raised for xanax.exe (fewer 0x887A0005 device resets).",
+    "Missing shader-replace folder next to xanax.exe. Extract the full xanax-win64.zip archive (including shader-replace) into one folder.",
     "Downloading official archive",
     "Verifying archive files",
     "Installing verified files",
@@ -313,7 +313,7 @@ test('startup recovery renders localized notices and opens only the relevant des
     commitCapturedKey: token => calls.push(['binding', token]),
     t, esc, backendText, tx: (...args) => esc(t(...args)), icons: {}, notice: undefined,
     setupChecks: [{ fix: true }], isBulkSetupFix: () => true,
-    config: { paths: { gameDir: 'F:/old', larpExe: 'F:/vodka.exe' } },
+    config: { paths: { gameDir: 'F:/old', larpExe: 'F:/xanax.exe' } },
     pathFields: [{ key: 'gameDir', label: 'Game Folder' }], updateInstalling: false, updateRevision: 0,
     tab: 'Play', capturingBind: {}, runtimeBusy: false, runtimeRequest: 0, renderPane() {},
     el(id) {
