@@ -4,7 +4,9 @@ use std::sync::Once;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::Memory::WIN32_MEMORY_REGION_INFORMATION;
 
-/// Looks for views, then the thread ends.
+/// Looks for views, then the thread ends; with [`whole_session`], the looks
+/// go on at the same pace for as long as the process runs, each as bounded
+/// as before (only views not taken out yet).
 const LOOKS: u32 = 5;
 const PIECE: usize = 64 << 20;
 const PAGE: usize = 4096;
@@ -17,6 +19,25 @@ fn switch() -> Option<(u64, bool)> {
         "1" => Some((60, true)),
         s => s.parse::<u64>().ok().filter(|&n| n >= 2).map(|n| (n, true)),
     }
+}
+
+/// Whether the looks go on past [`LOOKS`] (`LARP_DXCACHE_TRIM_SESSION`: on
+/// unless `0` or `off`; off, the thread ends after [`LOOKS`] as before).
+/// Only when views are taken out: a `report` look queries residency, which
+/// holds the working-set lock for seconds, so `report` keeps its five.
+fn whole_session() -> bool {
+    !std::env::var("LARP_DXCACHE_TRIM_SESSION")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off"))
+}
+
+/// Whether look `look` (from 1) is made.
+fn looks_on(look: u32, session: bool) -> bool {
+    session || look <= LOOKS
+}
+
+/// How look `look` names itself in its line.
+fn look_name(look: u32, session: bool) -> String {
+    if session { format!("look {look} (whole session)") } else { format!("look {look} of {LOOKS}") }
 }
 
 /// Whether a mapped file is the driver's shader cache, by its path as the
@@ -58,8 +79,9 @@ fn run(every: u64, trim: bool) {
     unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_IDLE);
     }
+    let session = trim && whole_session();
     let mut done: Vec<CacheView> = Vec::new();
-    for look in 1..=LOOKS {
+    for look in (1..=u32::MAX).take_while(|&look| looks_on(look, session)) {
         std::thread::sleep(Duration::from_secs(every));
         let t0 = Instant::now();
         let views = find();
@@ -92,8 +114,9 @@ fn run(every: u64, trim: bool) {
         }
         let mb = |b: u64| b >> 20;
         tracing::info!(
-            "driver shader cache (LARP_DRIVER_CACHE_TRIM), look {look} of {LOOKS}: {} views of {} MB mapped; new views {} \
+            "driver shader cache (LARP_DRIVER_CACHE_TRIM), {}: {} views of {} MB mapped; new views {} \
              {}; pieces skipped as the range was no longer that view {} (must be 0); {} ms",
+            look_name(look, session),
             views.len(),
             mb(mapped),
             fresh.len(),
@@ -408,6 +431,20 @@ fn take_out(view: &CacheView) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looks_end_after_five_only_with_the_session_switch_off() {
+        assert!((1..=LOOKS).all(|look| looks_on(look, false)));
+        assert!(!looks_on(LOOKS + 1, false));
+        assert!([1, LOOKS, LOOKS + 1, 60, 10_000, u32::MAX].iter().all(|&look| looks_on(look, true)));
+        assert_eq!((1..=u32::MAX).take_while(|&look| looks_on(look, false)).count(), LOOKS as usize);
+    }
+
+    #[test]
+    fn a_look_names_itself_as_before_with_the_switch_off() {
+        assert_eq!(look_name(3, false), "look 3 of 5");
+        assert_eq!(look_name(6, true), "look 6 (whole session)");
+    }
 
     #[test]
     fn skips_a_partly_committed_reservation_without_crossing_its_end() {

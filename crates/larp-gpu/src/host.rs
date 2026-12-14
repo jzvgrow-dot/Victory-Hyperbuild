@@ -2346,6 +2346,24 @@ const DIRTY_CARD_FILLS: u16 = 1 << 11;
 const DIRTY_CARD_DECLARED: u16 = 1 << 12;
 const DIRTY_CARD_CLOSED: u16 = 1 << 13;
 
+/// Whether [`HostList::clear`] empties the card copies' vectors
+/// (`card_fills`, `card_declared`, `card_closed`) whatever the dirty bits
+/// say (`LARP_HOSTLIST_CARD_CLEAR`: on unless `0` or `off`). They are
+/// filled only at a submission ([`HostList::run_deferred`]) and read only
+/// by that submission and its flight, all done before a reset; off, they
+/// carry into the list's next recording as before.
+fn card_clear_on_reset() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let off = std::env::var("LARP_HOSTLIST_CARD_CLEAR")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off"));
+        if off {
+            tracing::info!("host lists: card copies' ranges kept across resets (LARP_HOSTLIST_CARD_CLEAR=0)");
+        }
+        !off
+    })
+}
+
 /// A mask can add a second field to one already marked by this recording.
 /// Only skip the atomic update when *all* the requested fields are dirty.
 #[inline(always)]
@@ -12246,6 +12264,18 @@ impl HostList {
             // Every submission of the list has run: nothing reads its
             // scratch memory any more, and the next list to ask takes it.
             give_chunks(&mut scratch.chunks);
+        }
+        // The card copies' vectors, whatever `dirty` held: the dirty bits
+        // went above, and a vector the bits do not cover any more would
+        // carry its host copies into the next recording (its first
+        // submission clears them only with the bits set, `run_deferred`),
+        // keeping them from going idle (`crate::shadow`'s `let_go_idle`).
+        // Every submission of the list has run and its flight holds what it
+        // took of them: nothing reads them for this recording any more.
+        if card_clear_on_reset() {
+            self.card_fills.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            self.card_declared.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            self.card_closed.lock().unwrap_or_else(|e| e.into_inner()).clear();
         }
     }
 
