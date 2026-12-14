@@ -261,3 +261,46 @@ Every run gets an entry. Verifiable claims only.
   FG-composited surface is not visible to that capture route. Open
   AC-376 item: a capture route that sees the FG composite, or an
   in-engine readback.
+
+### 2026-12-13 — AC-376 decisive FG 2x run (480x120 marker): taken over, crashed on its own
+
+- Run: rebased diag build + ac376_testmod.dll (marker enlarged to
+  480x120, commit 4a5d570), frame_generation=2x. In-world verified
+  (~6,386 draws/frame, ~58-60 fps at check), callbacks climbing.
+- Marker: still 0 magenta pixels in the game-rect scans at 480x120 —
+  smearing ruled out. The F10 settings-panel control was inconclusive
+  twice (synthetic key input did not reliably reach the game), so
+  "panel visible + marker absent" is NOT claimed.
+- End: the run was taken over by Jake for live play at 18:23 MST and
+  crashed on its own at 18:25:05 MST (Breakpad minidump uploaded,
+  19.6 MB payload; final callback #48,300). The queue's 40-minute cap
+  was never executed — the queue did not end this run. Jake's own
+  settings edits (shadow keys raised to ultra) landed seconds before
+  the crash and are saved in settings.ini.
+- Verdict: AC-376 mechanism proven (callbacks fire under FG 2x);
+  marker visibility in the presented frame remains UNPROVEN. Next
+  step is in-engine readback instrumentation.
+
+### 2026-12-13 — Player session (Jake, desktop icon launch): 50m40s, six stars, mods live
+
+- Session: launched from the "Victory Hyperbuild" desktop icon
+  (Series S profile, DLSS upscaler, frame_generation=2x, borderless),
+  17:38:28-18:29:08 PST (50 min 40 s). Ended by the player's own
+  handover and an authorized close — NO crash (crashes.log's last
+  entry belongs to the prior short session). The game saved at
+  18:28:45, seconds before the close; progress intact.
+- Presented frames: 118,200 overlay callbacks over the session
+  (~38.9 presented fps average including menus, loading, and ~40
+  minutes at a six-star wanted level under sustained explosion load).
+  Player-reported peak: 100 fps presented in lighter scenes.
+  HDR10 output (back-buffer format 24) throughout.
+- Mods in real play: Menyoo vehicle spawner — 12 spawns started,
+  12 completed, warp-in working (menyoo_proxy.log). The player also
+  raised most quality keys to ultra mid-session and switched the
+  upscaler mode to balanced.
+- Known defects noted by the player this session (AC-380): boats
+  snap/rotate without water physics feel, aircraft do not gain lift —
+  fluid-medium vehicle physics not live; cars unaffected.
+- Verdict: longest session on the rebased build, crash-free under
+  worst-case wanted-level load, with a mod menu spawning vehicles —
+  the build is a playable daily driver, not a benchmark demo.
