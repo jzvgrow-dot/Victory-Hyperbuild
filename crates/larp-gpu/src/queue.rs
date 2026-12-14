@@ -293,6 +293,12 @@ fn submit_cut(this: This, lists: &[This]) {
         // (one run: 3,143 of 15,942 tables refused in one frame).
         crate::list::tables_done(&lists[..first]);
     }
+    // `LARP_SUBMIT_COALESCE=report`: whether this call could have shared a
+    // submission with the queue's call before it (counters only).
+    if crate::host::sendprep::coalesce_report() && !lists.is_empty() {
+        let split = crate::host::sendprep::split_here();
+        crate::host::sendprep::coalesce_call(this as usize, late && first == lists.len() && !split);
+    }
     // An upscaler dispatch among them is the one the next present's frame
     // generation goes by, whether its list runs now or is held at a wait:
     // the present runs what the queues still hold before it shows anything.
@@ -899,6 +905,9 @@ extern "system" fn signal(this: This, fence: This, value: u64) -> HRESULT {
     }
     let _zones = crate::submitzones::enter(crate::submitzones::Place::Signal);
     let _timed = crate::framewaits::call(crate::framewaits::Call::Signal);
+    if crate::host::sendprep::coalesce_report() {
+        crate::host::sendprep::coalesce_break(this as usize);
+    }
     crate::framewaits::signalled(fence as usize, value);
     if !this.is_null() && crate::submitahead::busy() {
         let (queue, fence) = (this as usize, crate::fence::FenceRef::retain(fence));
@@ -936,6 +945,9 @@ extern "system" fn wait(this: This, fence: This, value: u64) -> HRESULT {
     }
     let _zones = crate::submitzones::enter(crate::submitzones::Place::Wait);
     let _timed = crate::framewaits::call(crate::framewaits::Call::Wait);
+    if crate::host::sendprep::coalesce_report() {
+        crate::host::sendprep::coalesce_break(this as usize);
+    }
     if !this.is_null() && crate::submitahead::busy() {
         let (queue, fence) = (this as usize, crate::fence::FenceRef::retain(fence));
         crate::submitahead::push_call(move || wait_now(queue as This, fence.as_this(), value));
@@ -1112,6 +1124,9 @@ extern "system" fn present(
     let _zones = crate::submitzones::enter(crate::submitzones::Place::Present);
     let _timed = crate::framewaits::call(crate::framewaits::Call::Present);
     crate::submitahead::drain(crate::submitahead::Drain::Present);
+    if crate::host::sendprep::coalesce_report() {
+        crate::host::sendprep::coalesce_break(0);
+    }
     #[cfg(feature = "diagnostics")]
     crate::copystat::present_begins();
     #[cfg(feature = "diagnostics")]

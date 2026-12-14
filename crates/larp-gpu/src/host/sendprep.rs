@@ -12,8 +12,14 @@
 //! splitting, or `report` to time proposed cuts in a single submission.
 //! `LARP_SEND_AS_PREPARED_PARTS` allows two or three groups. The default three
 //! target a quarter, a quarter and a half of the batch's preparation weight.
+//!
+//! `LARP_SUBMIT_COALESCE=report` counts the calls that could have shared a
+//! submission and adds them to the line: back-to-back calls to one queue in
+//! one frame, each sent whole (all its lists at once, not split, nothing
+//! held), with no signal, wait or present in between. Counters only: every
+//! call is sent as before.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
@@ -121,7 +127,11 @@ const LATER_BLOCKED: usize = 17;
 const UNMATCHED: usize = 18;
 const ORDER_BAD: usize = 19;
 const DEP_UNSENT: usize = 20;
-const N: usize = 21;
+// `LARP_SUBMIT_COALESCE=report`: calls that could have shared a submission
+// with the call before them, and the submissions that would have saved.
+const COALESCIBLE: usize = 21;
+const SAVED: usize = 22;
+const N: usize = 23;
 
 static TOTAL: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
 static FIRST_FRAME: AtomicU64 = AtomicU64::new(0);
@@ -522,6 +532,9 @@ pub(crate) fn execute(host: &super::Host, lists: &[This], queue: usize) -> bool 
     let sends = CALL.with(|c| c.borrow_mut().as_mut().map(|call| std::mem::take(&mut call.sends))).unwrap_or_default();
     add(GROUPS, sends.len() as u64);
     if sends.len() > 1 {
+        if coalesce_report() {
+            SPLIT_HERE.set(true);
+        }
         add(SPLIT, 1);
         add(EARLY, (sends.len() - 1) as u64);
         let last = sends[sends.len() - 1];
@@ -652,6 +665,73 @@ pub(super) fn sent(sent: &super::Sent, runs: usize) {
     });
 }
 
+thread_local! {
+    /// Whether this thread's last call was sent as more than one group.
+    static SPLIT_HERE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the last call sent on this thread was split; clears it.
+pub(crate) fn split_here() -> bool {
+    SPLIT_HERE.replace(false)
+}
+
+/// `LARP_SUBMIT_COALESCE=report`, read once.
+pub(crate) fn coalesce_report() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_SUBMIT_COALESCE").is_ok_and(|v| v.trim().eq_ignore_ascii_case("report"));
+        if on {
+            tracing::info!("submit coalescing (LARP_SUBMIT_COALESCE=report): calls that could share a submission counted, behaviour unchanged");
+        }
+        on
+    })
+}
+
+/// Per queue: its address, the frame of its last call, and the calls in a
+/// row that could have gone as one submission (0: the last was not whole).
+type Chains = [(usize, u64, u64); 8];
+static CHAINS: Mutex<Chains> = Mutex::new([(0, 0, 0); 8]);
+
+/// A call to `queue` in `frame`, `whole` if sent as one submission with
+/// nothing held: whether it extends the queue's run of such calls, and the
+/// counts (calls that could share, submissions saved) it adds.
+fn chain(chains: &mut Chains, queue: usize, frame: u64, whole: bool) -> (u64, u64) {
+    let at = match chains.iter().position(|c| c.0 == queue) {
+        Some(at) => at,
+        None => match chains.iter().position(|c| c.0 == 0) {
+            Some(at) => at,
+            // More queues than kept: this one is not counted.
+            None => return (0, 0),
+        },
+    };
+    let c = &mut chains[at];
+    let run = if whole && c.0 == queue && c.1 == frame && c.2 > 0 { c.2 + 1 } else if whole { 1 } else { 0 };
+    *c = (queue, frame, run);
+    match run {
+        0 | 1 => (0, 0),
+        2 => (2, 1),
+        _ => (1, 1),
+    }
+}
+
+/// `crate::queue`'s `submit_cut`, report only: a call to `queue` was sent,
+/// `whole` or not.
+pub(crate) fn coalesce_call(queue: usize, whole: bool) {
+    let mut chains = CHAINS.lock().unwrap_or_else(|e| e.into_inner());
+    let (calls, saved) = chain(&mut chains, queue, crate::frame::current(), whole);
+    add(COALESCIBLE, calls);
+    add(SAVED, saved);
+}
+
+/// A signal or a wait on `queue` (0: a present, every queue): what follows
+/// cannot share a submission with what went before.
+pub(crate) fn coalesce_break(queue: usize) {
+    let mut chains = CHAINS.lock().unwrap_or_else(|e| e.into_inner());
+    for c in chains.iter_mut().filter(|c| queue == 0 || c.0 == queue) {
+        c.2 = 0;
+    }
+}
+
 /// The interval's line every 5 s; called at each call with the switch on.
 fn line_due() {
     static LINE_MS: AtomicU64 = AtomicU64::new(0);
@@ -684,7 +764,7 @@ fn say(d: &[u64; N], frames: f64, when: &str) {
          outside_steps_ms_per_submission={outside:.3} submissions={} plan_check_ms_per_frame={:.3} \
          later_groups_waited_for_flights={} unmatched={}; cut-offs: named_twice={} run={} title_write={} read_refresh={} \
          read_fill={} read_host={} read_copy={} targets_missed={}; must be zero: order_violations={} \
-         sent_with_unsent_dependency={}",
+         sent_with_unsent_dependency={}{}",
         name(mode()),
         d[CALLS],
         d[SPLIT],
@@ -711,6 +791,16 @@ fn say(d: &[u64; N], frames: f64, when: &str) {
         d[MISSED],
         d[ORDER_BAD],
         d[DEP_UNSENT],
+        if coalesce_report() {
+            format!(
+                "; LARP_SUBMIT_COALESCE=report: coalescible_calls_per_frame={:.2} projected_submissions_saved={} ({:.2} per frame)",
+                per(d[COALESCIBLE]),
+                d[SAVED],
+                per(d[SAVED])
+            )
+        } else {
+            String::new()
+        },
     );
 }
 
@@ -751,6 +841,30 @@ mod tests {
         }
         let read = Summary { reads: vec![(1, 35, 45, K_REFRESH), (0, 40, 50, K_HOST)], ..Summary::default() };
         assert_eq!(rest_reason(&prefix, &[read]), None);
+    }
+
+    #[test]
+    fn coalescible_calls_are_whole_back_to_back_calls_of_one_queue_and_frame() {
+        let mut c: Chains = [(0, 0, 0); 8];
+        // Three whole calls on queue 1: three could share, two submissions saved.
+        assert_eq!(chain(&mut c, 1, 5, true), (0, 0));
+        assert_eq!(chain(&mut c, 1, 5, true), (2, 1));
+        assert_eq!(chain(&mut c, 1, 5, true), (1, 1));
+        // Another queue does not break queue 1's run.
+        assert_eq!(chain(&mut c, 2, 5, true), (0, 0));
+        assert_eq!(chain(&mut c, 1, 5, true), (1, 1));
+        // A split or held call breaks it, and starts none.
+        assert_eq!(chain(&mut c, 1, 5, false), (0, 0));
+        assert_eq!(chain(&mut c, 1, 5, true), (0, 0));
+        // So does a new frame.
+        assert_eq!(chain(&mut c, 1, 6, true), (0, 0));
+        assert_eq!(chain(&mut c, 1, 6, true), (2, 1));
+        // A ninth queue is not counted.
+        for q in 3..10 {
+            chain(&mut c, q, 6, true);
+        }
+        assert_eq!(chain(&mut c, 10, 6, true), (0, 0));
+        assert_eq!(chain(&mut c, 10, 6, true), (0, 0));
     }
 }
 

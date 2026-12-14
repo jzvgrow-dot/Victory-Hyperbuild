@@ -259,8 +259,12 @@ pub fn run(
     larp_hle::modules::d3d12x::stacks_at_stall(larp_loader::dump_stacks);
     #[cfg(feature = "diagnostics")]
     diagnostics();
+    // The recording order's check reads the task maker as the build has it, before the next line changes its rank bounds.
+    crate::subrender_order::check(image.base());
     // Before any hook: it aims the title's instructions at moved arrays, and a detour's copy of some would not follow.
     crate::subrender::recording_threads(&hash, image.base());
+    // SAFETY: the image matches the original hash and the title has not started.
+    unsafe { crate::subrender_order::install(image.base()) };
     bvh_builder(&image, &hash)?;
     crate::hooks::constant_uploads(&hash, image.base());
     crate::hooks::fence_wait(&hash, image.base());
