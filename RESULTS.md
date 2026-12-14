@@ -1,13 +1,11 @@
 # RESULTS — Xanax (rebased line)
 
-Project renamed to Xanax on Dec 14, 2026 (formerly Victory-Hyperbuild);
-entries before the rename were recorded under the old name.
 Every run gets an entry. Verifiable claims only.
 
 ### 2026-12-13 — Rebased build (vodka v0.7.0 base, ad61e45) — gate + play checks 1–4
 
 - Base: fresh vodka clone HEAD ad61e45734ef790fe2de3f16e425eb566e48fc2d (v0.7.0),
-  plus the hyperbuild staging commit (4 files, +6/−4): AC-352 rect-range fix
+  plus the Xanax staging commit (4 files, +6/−4): AC-352 rect-range fix
   (crates/larp-gpu/src/draw.rs), Series-S CLI default (apps/larp/src/main.rs),
   frame-generation 2x defaults (crates/larp-game/src/settings.rs,
   crates/larp-hle/src/settings.rs).
@@ -285,7 +283,7 @@ Every run gets an entry. Verifiable claims only.
 
 ### 2026-12-13 — Player session (Jake, desktop icon launch): 50m40s, six stars, mods live
 
-- Session: launched from the "Victory Hyperbuild" desktop icon
+- Session: launched from the "Xanax" desktop icon
   (Series S profile, DLSS upscaler, frame_generation=2x, borderless),
   17:38:28-18:29:08 PST (50 min 40 s). Ended by the player's own
   handover and an authorized close — NO crash (crashes.log's last
@@ -419,7 +417,7 @@ Every run gets an entry. Verifiable claims only.
   meeting the 6-poll minimum.
 - Run ended by the queue at 08:35 MST, before the 40-minute cap
   (~08:39 MST); taskkill verified, no vodka.exe remaining.
-- Verdict: LarpFPV LOADS and runs in-world on the hyperbuild. Still
+- Verdict: LarpFPV LOADS and runs in-world on Xanax. Still
   open: the in-world drone trigger / F-key control check (actually
   flying the drone) was not exercised — the mod is recorded as
   load-verified, control check owed.
@@ -451,7 +449,7 @@ Every run gets an entry. Verifiable claims only.
   08:07 PST) was present at that poll — not launched by this queue,
   left completely undisturbed.
 - Verdict: Mandy-love LOADS (6/6) and presents in-world on the
-  hyperbuild; the character swap itself remains UNPROVEN — no
+  Xanax; the character swap itself remains UNPROVEN — no
   clean frame distinctly showing the swapped character was
   captured. Record: mandy-poll1…8-*-result.txt in victory-fork-build.
 

@@ -3,8 +3,7 @@
 An independent PC port of the Xbox build of GTA 6, rebuilt around one idea:
 **get it working first, then keep making it faster while it stays working.**
 
-This project is **Xanax** (renamed Dec 14, 2026; formerly
-Victory-Hyperbuild). This repository is the public home of Xanax: the full build
+This project is **Xanax**. This repository is the public home of Xanax: the full build
 tree (the port, the launcher, the mod loader), the changes made on top
 of the base, and the measured record of every run — [RESULTS.md](RESULTS.md).
 No game files, shader caches, or pipeline libraries are committed here;
@@ -252,5 +251,5 @@ The configuration the current numbers were measured under:
 - Every game run gets a RESULTS.md entry, verifiable claims only.
 - Claims are stated with their conditions or not stated at all.
 
-The old fork (Victory-4080Super) is closed: its final RESULTS entry
+The predecessor fork is closed: its final RESULTS entry
 landed Dec 12, 2026, and all work continues here.

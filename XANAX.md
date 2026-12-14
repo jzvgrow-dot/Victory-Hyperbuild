@@ -1,8 +1,8 @@
-# HYPERBUILD — build status
+# Xanax — build status
 
 **Status: LIVE — rebased build published and playable (Dec 13, 2026).**
-The hyperbuild was re-based onto the larp/vodka v0.7.0 architecture
-with the hyperbuild staging on top (Series-S default profile, FG 2x
+Xanax was re-based onto the larp/vodka v0.7.0 architecture
+with the Xanax staging on top (Series-S default profile, FG 2x
 default, AC-352 vertex-range fix). Play checks 1–4 are measured in
 RESULTS.md: settled ~19–23 fps rendered / ≈38–46 presented, ~50–55
 presented played by hand. Current work: stabilising ~30 rendered
@@ -11,7 +11,7 @@ pass — VISE verified working; the AC-376 overlay registry gives loader
 mods a sanctioned post-FG composite point (156,300 callbacks over a
 full FG-off run, zero crashes).
 
-## What the hyperbuild is
+## What Xanax is
 
 A ground-up performance pass over the whole port, assembled from three full
 research sweeps completed Dec 12, 2026:
@@ -62,7 +62,7 @@ closer.
 ## Progress log
 
 - **Dec 12, 2026** — Three research sweeps completed and synthesised into
-  the hyperbuild plan. Build started VM-side. This repository created as
+  the Xanax plan. Build started VM-side. This repository created as
   the project's public home; this page and the README are the public
   record until the first play session. Entries land here as work lands
   in the build.

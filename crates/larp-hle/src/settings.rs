@@ -288,7 +288,7 @@ fn ours(target: Target, value: Option<f64>) {
             value.unwrap_or(0.0) as u8,
         )),
         Target::FrameGeneration => {
-            // Hyperbuild max-frames default: FG 2x (one generated picture
+            // Xanax max-frames default: FG 2x (one generated picture
             // per title frame) unless the player picks another value.
             larp_gpu::dlssfg::ask(value.unwrap_or(1.0) as u32);
         }
