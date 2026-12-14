@@ -304,3 +304,225 @@ Every run gets an entry. Verifiable claims only.
 - Verdict: longest session on the rebased build, crash-free under
   worst-case wanted-level load, with a mod menu spawning vehicles —
   the build is a playable daily driver, not a benchmark demo.
+
+## 2026-12-13 — Queue 1(f) SubLow Sound radio load test: LOAD PASS, in-world confirmation left open
+
+- Run: rebased diag build, Series-S, FG 2x, launched 20:23 MST via
+  scheduled task RadioLoadTest, vodka.exe PID 14628, after a CLEAN
+  reinstall of VISE from the official release bundle only (zip
+  SHA-256 verified) and installation of the SubLow Sound pack
+  (gta6-custom-radio.asi 2,070,016 B; music folder 128 MP3 = 64 songs
+  + 64 DJ links at install time).
+- vise.log verdict: VISE booted, plugin directory load complete
+  loaded=5, failed=0 (gta6-custom-radio, vise-luau, vise-menu,
+  vise-mnk, vise-vfs); "custom-radio: ready. Pick Custom on the radio
+  wheel in a vehicle."; custom logo ready; DX12 ImGui overlay
+  installed; NO custom-radio errors in any polled window.
+- The run never left the account picker: host signature flat 60.0 fps,
+  16.7 ms/frame, 12 draws/frame, no world streaming for the full
+  40-minute cap; one remote Enter (~20:38 MST) did not clear it. The
+  queue captured the full readout and ended the run at the cap
+  (~21:03 MST).
+- Verdict: load-level PASS — the VISE route and the SubLow Sound
+  radio plugin load and report ready on our build. In-world
+  radio-wheel confirmation was still open at this closeout (it came
+  the same evening in the player's own session, next entry).
+  Records: night log Dec 13, 20:27–21:03 MST ticks;
+  vise-clean-reinstall-2026-12-13.md in the build workspace.
+
+## 2026-12-13 — Player session (Jake): SubLow Sound CONFIRMED WORKING in-game
+
+- Session: launched by the player via the RadioTry task (Series S
+  icon launcher), vodka.exe PID 20088, ~21:06 MST. The queue did not
+  launch, poll-input, or end this session; its polls only observed
+  it (memory 12,465,972 K at 21:12 MST, 8,951,916 K at 21:17,
+  7,873,712 K at 21:22 — in-world class throughout).
+- The player selected the SubLow Sound station in-game and heard his
+  own catalogue playing, and reported it directly: "It just crashed,
+  but that was amazing, it worked perfectly." The session ended in a
+  crash ~13 minutes in (~21:21 MST; the PID was gone by the 21:27
+  tick). Crash cause not diagnosed.
+- Verdict: SubLow Sound radio is CONFIRMED WORKING end-to-end in-game
+  by the player — the open item from the queue's load test above is
+  closed. (Confirmation is the player's own in-seat report; no fps
+  series was preserved from this session, so none is claimed.)
+
+## 2026-12-13 — Player session (PID 33016, observed only)
+
+- Player-launched session, live at the 21:27 MST queue poll and
+  in-world at 21:32 / 21:37 / 21:42 (memory 12,971,276 K →
+  14,194,692 K → 13,780,512 K); gone by the 21:47 poll. The graphics
+  boost and max-settings pushes of that evening were applied around
+  this session. Not queue-launched; hands-off per etiquette; no
+  readout was pulled and no performance numbers are claimed.
+
+## 2026-12-13 — Series X launch attempts (max settings): crashed on launch ×3
+
+- Three launches of the Series X profile combined with the max
+  settings set (upscaler_mode native/DLAA, lod_scale 4, ssro 8,
+  crowd/traffic 150%) each crashed on launch (Breakpad minidump
+  uploaded; crash log game_scarlett_master-20261213-204625-21952
+  .crash.log, payload 19,602,257 B, preserved on the desktop).
+- The boost configuration was restored afterwards. The Series X
+  profile itself was later verified working in-world (Dec 14 diag
+  run, below) — the crash combination was Series X + the max
+  settings set, not the profile alone.
+
+## 2026-12-13 — Queue 1(f) Mandy-love load test: LOAD PASS, in-world swap UNVERIFIED
+
+- Run MandyTest2152 (launched 21:52 MST, Series-S, VISE route, diag
+  tree): plugins\mandy-love.asi 418,304 B, SHA-256
+  ED0164C52FC10518962826D80373EFECE5BB34EF9209C1FBCE1AA1353AAE3D1B.
+- VISE log: "loaded plugin 'mandy-love.asi'"; plugin directory load
+  complete loaded=6, failed=0. Layer stdout: DLSS initialized, frame
+  generation 2x on at start; save blob read by the title.
+- The run ended on its own ~3-4 min after launch (last game-log line
+  2026-12-14T04:55:52Z: a 20 s no-frame stall warning at frame 2410;
+  no host panic in the pulled tails). vodka.exe was gone at the
+  22:02 MST poll; the 21:57 tick could not poll (SSH down that tick),
+  so no screenshot was captured while it was alive.
+- Verdict: load PASS via VISE; the in-world Mandy character swap is
+  UNVERIFIED — a re-run with picker clear + in-world screenshot is
+  owed before this mod can be recorded as works.
+  Record: mod-compat-mandy-test-2026-12-13.md.
+- CORRECTION (added Dec 14, 2026): this entry was written before the
+  night's session loss was explained. A Dec 14 investigation of the
+  Windows event logs established that the desktop BLUE-SCREENED at
+  21:57 MST that night (bugcheck 0x00000116 VIDEO_TDR_FAILURE;
+  NVIDIA LocalSystem Container crash-looping from 21:54 MST,
+  nvlddmkm events at 21:55–21:57) — minutes after this run ended,
+  in the same GPU-distress window; this run's own tail showed a 20 s
+  no-frame stall at frame 2410. Nobody logged out; the machine sat
+  at the logon screen until the next morning. The "ended on its own"
+  wording above stands for the process; the machine-level cause is
+  recorded here so the entry is not read as a clean night.
+
+## 2026-12-14 — Queue 1(f) LarpFPV load test: LOAD PASS, in-world present verified
+
+- Run launched ~07:59 MST (desktop Jzv, 192.168.1.157), vodka.exe
+  PID 14564, LarpFPV staged in the rebase-gate diag tree's mods folder.
+- Load evidence (fpvhost.log): drone presets enumerated, vJoy virtual
+  joystick input source detected, motor audio playing, F4 settings
+  window opened over the game window ("Americas", 1904x1041), native
+  Present observed mode=2. zrox.log present.
+- The run sat at the account picker through polls 1-4 (60.0 fps capped,
+  ~0.88 GB, no streaming — picker-class, not data). PuffPressA Enter at
+  ~08:14 MST cleared it; memory jumped to 11,529,780 K at poll 5 with
+  streaming resumed — picker clear verified.
+- In-world present series (larp_gpu::host, DLSS frame generation
+  running, presented_each=2, hudless=true, 0 dropped throughout):
+  32.6 fps / 30.7 ms / 6,877 draws (15:18:37Z), 29.7 fps / 33.7 ms /
+  7,748 draws (15:24:24Z), 31.3 fps / 32.0 ms / 7,646 draws
+  (15:28:44Z), 29.8 fps / 33.6 ms (15:33:39Z). Eight polls total,
+  meeting the 6-poll minimum.
+- Run ended by the queue at 08:35 MST, before the 40-minute cap
+  (~08:39 MST); taskkill verified, no vodka.exe remaining.
+- Verdict: LarpFPV LOADS and runs in-world on the hyperbuild. Still
+  open: the in-world drone trigger / F-key control check (actually
+  flying the drone) was not exercised — the mod is recorded as
+  load-verified, control check owed.
+  Records: larpfpv-poll-0802…0808-result.txt in victory-fork-build.
+
+## 2026-12-14 — Queue 1(f) Mandy-love re-run: LOAD PASS + in-world present verified, swap UNPROVEN
+
+- Run launched 07:39 PST (desktop Jzv, 192.168.1.157), vodka.exe
+  PID 11508, VISE route, rebase-gate diag tree. VISE: loaded=6,
+  failed=0, mandy-love.asi loaded.
+- Account picker: PuffPressA did NOT clear it (poll 2 still picker-
+  class, 60.0 fps / 12 draws); HitEnter2 cleared it — poll 3 memory
+  jumped 1.94 GB -> 7,462,292 K, draws 12 -> ~20,000, streaming
+  markers flowing. No poll before the clear counts as data.
+- In-world present series (DLSS frame generation running,
+  presented_each=2, hudless=true, 0 dropped): screenshot HUD 73.2
+  presented fps; 37.0 fps / 27.0 ms / 10,003 draws (15:59:12Z);
+  29.6 fps / 33.8 ms / 10,297 draws (16:03:41Z). Seven polls total,
+  meeting the 6-poll minimum. SubLow Sound custom radio actively
+  playing throughout (VISE log).
+- Screenshot mandy-shot-0852.png (3,991,129 B): in-world street
+  scene proven (XYZ -1183.1, 101.7, 1.3; PEDS 286/600; VEHS
+  653/700), but it does NOT unambiguously identify a swapped
+  protagonist (leftover libfpv FPV window overlays the centre).
+- End: PID 11508 was gone at the 09:08 MST poll; last captured log
+  line 16:06:56Z (normal DLSS-FG status, no host panic or Breakpad
+  in the captured tail). The queue did not end this run. A NEW
+  vodka.exe (PID 9652, fresh VISE load complete loaded=6 at
+  08:07 PST) was present at that poll — not launched by this queue,
+  left completely undisturbed.
+- Verdict: Mandy-love LOADS (6/6) and presents in-world on the
+  hyperbuild; the character swap itself remains UNPROVEN — no
+  clean frame distinctly showing the swapped character was
+  captured. Record: mandy-poll1…8-*-result.txt in victory-fork-build.
+
+## 2026-12-14 — Series X + AC-380 diag run: Series X in-world VERIFIED, AC-380 verdict still open
+
+- Run launched from main chat 09:06-09:10 MST (desktop Jzv,
+  192.168.1.157), vodka.exe PID 9652, scheduled task SeriesXDiag,
+  --console series-x, rebase-gate diag tree. Settings confirmed in
+  the launch readout: all quality keys ultra, upscaler=dlss,
+  upscaler_mode=ultra quality, draw_scale=150%, output 3840x2160,
+  frame generation 2x.
+- Account picker cleared via HitEnterOnce and VERIFIED: memory
+  10.18 GB -> 15.78 GB, fps broke off the 60.0 picker cap, log
+  growing with streaming markers. No pre-clear poll counts as data.
+- In-world Meter series (rendered, larp_gpu::host): 09:12 poll last
+  8 = 16.7, 16.4, 16.6, 16.2, 16.4, 16.2, 17.0, 16.8 fps
+  (58.9-61.6 ms/frame, GPU-side ~5.9-7.3 ms); 09:18 poll last 8 =
+  16.9, 16.8, 16.7, 16.5, 16.4, 16.8, 16.8, 16.7 fps
+  (59.2-61.0 ms/frame, GPU-side 5.8-6.4 ms), ~9,277-9,340
+  draws/frame, presented_each=2, hudless=true, 0 dropped —
+  ~33-34 presented fps. Present intervals tight: median
+  59.1-59.6 ms, p95 63.5-63.9, longest 68.2. Settled range across
+  the run per the final readout: 16.2-17.1 fps rendered.
+- AC-380 copyback: every sampled line in both polls reads
+  copyback_ms 0.0-0.1, copyback_mb 0.00, copies_mb 0.24-0.26 — no
+  copyback spike in the segments exercised. Sendprep healthy:
+  order_violations=0, sent_with_unsent_dependency=0,
+  ms_gained_per_frame=0.54.
+- End: closed early from main chat at 09:20 MST under Jake's new
+  run-length rule (10 minutes of in-world data max per run; the
+  40-minute cap is dead) after the final readout was captured.
+- Split verdict: Series X in-world VERIFIED at ~16.5 fps rendered /
+  ~33 fps presented under all-ultra + DLSS ultra quality +
+  draw_scale 150% at 3840x2160 — GPU-side is only ~6 ms of the
+  ~60 ms frame, so the remaining frame time is host/CPU-side.
+  AC-380: counters were read, but no water/boat/plane segment was
+  exercised this run, so the fluid-medium verdict remains OPEN.
+  Records: seriesx-poll-0918-result.txt in victory-fork-build, plus
+  the 09:12/09:19 poll readouts in the night log.
+
+## 2026-12-14 — AC-375 PGO training runs 1–3: in-world data captured, profile merge still blocked
+
+- Instrumented build (D:\victory-pgo-gate): vodka.exe 58,268,160 B,
+  sha256 CCF2997D026D6A280DCC8160FDAFE3A32A76115B91AFC631A353C40D8
+  DE8378F, built with profile generation; strings verified in the
+  binary (pgo-data / profraw / LLVM_PROFILE present).
+- Training run 1 (PID 6328, 09:42–10:19 MST): in-world verified
+  after a picker stall was diagnosed and cleared (~10:04); final
+  window 8.9–10.6 fps rendered (dip 7.7; inner 36.9–67.7 ms);
+  clean exit, code 0; log 222,632,508 B. NO runtime .profraw was
+  produced — pgo-data held only the 15 build-time files; a recursive
+  search found no fresh .profraw anywhere. Record:
+  pgo-close-1022-result.txt in the build workspace.
+- Training run 2 (PID 17744, ~10:30–10:48 MST): relaunched with
+  LLVM_PROFILE_FILE set explicitly to the pgo-data folder. In-world
+  8.3–11.8 fps rendered (221 fps lines; log 143,487,816 B);
+  train-17744.profraw was created at launch but stayed 0 bytes —
+  the exit flush did not happen on the CloseMainWindow path.
+  Record: pgo-close2-1047-result.txt.
+- Training run 3 (PID 6516, ~10:57–11:08 MST): continuous mode
+  (LLVM_PROFILE_FILE=…\train-%p-%c.profraw). In-world end series
+  7.6–11.3 fps rendered (108 fps lines; log 66,122,096 B). The
+  profraw was created at FULL SIZE immediately (13,216,240 B,
+  sha256 9131E06C765919262805AEB7F3DBF3F40B91FFF3F8D8528243084
+  25CE6C551AB after release) — but the merge failed:
+  llvm-profdata (LLVM 22.1.8, installed via rustup llvm-tools this
+  morning) reported "truncated profile data / no profile can be
+  merged"; merged.profdata was not created. Record:
+  pgo-close3-1107-result.txt, pgo-merge-1107-result.txt.
+- Verdict: AC-375 is IN PROGRESS, not landed. The instrumented
+  build runs and trains in-world; a mergeable profile has not yet
+  been captured. Next routes (queued): quit through the game's own
+  exit path so the runtime flush fires, or an explicit
+  profile-write call — then merge, profile-use rebuild, and a play
+  check. No PGO performance claim is made anywhere in this repo
+  until that play check exists.
