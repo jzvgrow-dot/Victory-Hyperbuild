@@ -451,17 +451,22 @@ static WORK: Condvar = Condvar::new();
 
 // Ordinary hand-offs stay FIFO. A worker draining a long background list
 // checks for blocked submissions only between complete chunks (#811).
-const WORKER_QUANTUM: usize = 4;
+const WORKER_QUANTUM: usize = 1;
 static SUBMITTING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn default_on_flag(asked: Option<&str>) -> bool {
+    !asked.map(str::trim).is_some_and(|v| {
+        v == "0"
+            || v.eq_ignore_ascii_case("off")
+            || v.eq_ignore_ascii_case("false")
+            || v.eq_ignore_ascii_case("no")
+    })
+}
 
 fn early_priority() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
-        // Opt in until matched captures demonstrate a benefit on real workloads.
-        matches!(
-            std::env::var("LARP_THIN_EARLY_PRIORITY").ok().as_deref().map(str::trim),
-            Some("1" | "on" | "true")
-        )
+        default_on_flag(std::env::var("LARP_THIN_EARLY_PRIORITY").ok().as_deref())
     })
 }
 
@@ -1030,10 +1035,7 @@ pub(crate) fn submitted_as(this: This) -> This {
 fn largest_first() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
-        matches!(
-            std::env::var("LARP_THIN_LARGEST_FIRST").ok().as_deref().map(str::trim),
-            Some("1" | "on" | "true")
-        )
+        default_on_flag(std::env::var("LARP_THIN_LARGEST_FIRST").ok().as_deref())
     })
 }
 
