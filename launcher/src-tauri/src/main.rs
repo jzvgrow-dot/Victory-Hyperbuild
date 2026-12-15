@@ -42,6 +42,7 @@ fn reply<T>(result: Result<T>) -> Reply<T> {
 #[serde(rename_all = "camelCase")]
 struct Bootstrap {
     app_version: String,
+    intro_video: bool,
     system_language: Option<String>,
     config: Config,
     config_path: PathBuf,
@@ -59,6 +60,7 @@ fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
     };
     Bootstrap {
         app_version: updater::CURRENT_VERSION.to_owned(),
+        intro_video: intro_video_enabled(),
         system_language: config::system_language(),
         config,
         config_path: state.base.join("launcher-config.json"),
@@ -67,6 +69,15 @@ fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
         definitions: settings::definitions(),
         notice,
     }
+}
+
+// The startup intro video (a bundled frontend asset, launcher/public/
+// intro.mp4) plays over the shell while the launcher loads behind it.
+// It stays on unless the operator turns it off with LARP_LAUNCHER_INTRO=0
+// or =off — the same switch shape the runtime's LARP_* toggles use.
+fn intro_video_enabled() -> bool {
+    !std::env::var("LARP_LAUNCHER_INTRO")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off"))
 }
 
 #[tauri::command]

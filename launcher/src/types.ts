@@ -95,6 +95,7 @@ export interface Definition {
 
 export interface Bootstrap {
   appVersion: string
+  introVideo: boolean
   systemLanguage: string | null
   config: Config
   configPath: string
