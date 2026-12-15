@@ -1559,11 +1559,12 @@ pub(crate) mod check {
         tracing::debug!(
             "  write-combined heap, taken ring members checked per frame: {:.1} hashed \
              again ({:.2} MB read for hashes in all); since the start {} whose title bytes changed with no event (expected \
-             0), {} hashes not taken (bytes not readable)",
+             0), {} hashes not taken (bytes not readable){}",
             CHECKS.swap(0, Relaxed) as f64 / frames,
             CHECK_BYTES.swap(0, Relaxed) as f64 / 1e6 / frames,
             CHANGED.load(Relaxed),
             UNREADABLE.load(Relaxed),
+            crate::bufobj::check::sweeps_note(),
         );
     }
 }

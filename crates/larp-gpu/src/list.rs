@@ -158,7 +158,7 @@ pub(crate) fn with_state(this: This, f: impl FnOnce(&crate::host::HostList, &mut
     // by one thread at a time and `host` / `state` are disjoint fields.
     let Some(list) = (unsafe { (*ptr).host.as_ref() }) else { return };
     #[cfg(feature = "diagnostics")]
-    let started = std::time::Instant::now();
+    let started = crate::vmcalls::clock::Stamp::now();
     // SAFETY: the title passes one of our lists.
     let state = unsafe { &(*this.cast::<List>()).state };
     f(list, &mut state.lock().unwrap_or_else(|e| e.into_inner()));
@@ -2582,7 +2582,7 @@ impl ValueWait {
     /// that thread in one run found it in this question).
     pub(crate) fn met(&self) -> bool {
         #[cfg(feature = "diagnostics")]
-        let started = std::time::Instant::now();
+        let started = crate::vmcalls::clock::Stamp::now();
         let met = self.holds();
         #[cfg(feature = "diagnostics")]
         {

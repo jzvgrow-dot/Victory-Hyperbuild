@@ -22,7 +22,7 @@
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use crate::vmcalls::clock::Stamp;
 
 use crate::object::This;
 
@@ -432,10 +432,10 @@ struct Call {
     /// The last group sent, and the fence value behind it.
     last_sent: Option<(usize, u64)>,
     /// Live: when each group was sent.
-    sends: Vec<Instant>,
+    sends: Vec<Stamp>,
     /// The submission under way: its start, and each run's preparation's end.
-    begun: Option<Instant>,
-    prepared: Vec<Instant>,
+    begun: Option<Stamp>,
+    prepared: Vec<Stamp>,
 }
 
 thread_local! {
@@ -469,7 +469,7 @@ pub(crate) fn execute(host: &super::Host, lists: &[This], queue: usize) -> bool 
         add(SMALL, 1);
         return false;
     }
-    let planning = Instant::now();
+    let planning = Stamp::now();
     let mut submitted = Some(host.submitted.lock().unwrap_or_else(|e| e.into_inner()));
     let plan = plan_with(lists, threshold);
     add(PLAN_US, planning.elapsed().as_micros() as u64);
@@ -551,7 +551,7 @@ pub(super) fn begin() {
     }
     CALL.with(|c| {
         if let Some(call) = c.borrow_mut().as_mut() {
-            call.begun = Some(Instant::now());
+            call.begun = Some(Stamp::now());
             call.prepared.clear();
         }
     });
@@ -564,7 +564,7 @@ pub(super) fn prepared() {
     }
     CALL.with(|c| {
         if let Some(call) = c.borrow_mut().as_mut() {
-            call.prepared.push(Instant::now());
+            call.prepared.push(Stamp::now());
         }
     });
 }
@@ -596,7 +596,7 @@ pub(super) fn sent(sent: &super::Sent, runs: usize) {
     CALL.with(|c| {
         let mut c = c.borrow_mut();
         let Some(call) = c.as_mut() else { return };
-        let now = Instant::now();
+        let now = Stamp::now();
         if let Some(begun) = call.begun.take() {
             let outside = match (call.prepared.first(), call.prepared.last()) {
                 (Some(&first), Some(&last)) => first.duration_since(begun) + now.duration_since(last),

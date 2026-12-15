@@ -1002,7 +1002,7 @@ fn submitter(all: &mut Vec<(u32, Submitter)>, id: u32) -> &mut Submitter {
 }
 
 /// A list call on this thread that began at `started` has returned.
-pub(crate) fn recorded(started: std::time::Instant) {
+pub(crate) fn recorded(started: crate::vmcalls::clock::Stamp) {
     let ns = started.elapsed().as_nanos() as u64;
     add(C::RecordCalls, 1);
     add(C::RecordNs, ns);

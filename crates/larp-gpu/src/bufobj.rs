@@ -800,6 +800,49 @@ pub(crate) mod check {
     /// Title bytes hashed again per frame, at most.
     const PER_FRAME: usize = 16 << 20;
 
+    /// Whether the sweeps run: this one and the write-combined heap's
+    /// (`crate::wcheap::check::sweep`, from [`sweep`]), at a submission
+    /// (`LARP_DIAG_HASH_CHECK`: on unless `0`, `off`, `false` or `no`; read
+    /// once, as the host starts). Off, the hashes at the objects' events
+    /// are still taken and nothing they verify changes; only the hashing
+    /// again once a frame (some 80 MB on the submitting thread in a world
+    /// frame) is not done, and the checks' lines say so.
+    pub(crate) fn sweeps_on() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| {
+            let on = !sweeps_off(std::env::var("LARP_DIAG_HASH_CHECK").ok().as_deref());
+            if !on {
+                tracing::warn!(
+                    "diagnostics: the buffer objects' and the write-combined heap's hash sweeps are OFF \
+                     (LARP_DIAG_HASH_CHECK=0): writes with no event are not looked for in this run"
+                );
+            }
+            on
+        })
+    }
+
+    fn sweeps_off(asked: Option<&str>) -> bool {
+        asked.map(str::trim).is_some_and(|v| {
+            v == "0" || v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("no")
+        })
+    }
+
+    /// What the checks' lines add while the sweeps are off.
+    pub(crate) fn sweeps_note() -> &'static str {
+        if sweeps_on() { "" } else { " [sweeps OFF: LARP_DIAG_HASH_CHECK=0, not verified]" }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn the_sweeps_stop_only_when_asked() {
+        assert!(!sweeps_off(None));
+        assert!(!sweeps_off(Some("1")));
+        assert!(!sweeps_off(Some("")));
+        for v in ["0", " 0", "off", "Off", "false", "NO"] {
+            assert!(sweeps_off(Some(v)), "{v}");
+        }
+    }
+
 
     pub(crate) fn hash(bytes: &[u8]) -> u64 {
         let h = blake3::hash(bytes);
@@ -1095,10 +1138,11 @@ pub(crate) fn report(frames: f64) {
     tracing::debug!(
         "  buffer objects checked per frame: {:.0} objects hashed again ({:.1} MB \
          read for hashes in all); since the start {} objects whose title bytes changed with no event (expected 0), \
-         {} hashes not taken (bytes not readable)",
+         {} hashes not taken (bytes not readable){}",
         per(CHECKS),
         mb(CHECK_BYTES),
         ever[CHANGED],
         ever[UNREADABLE],
+        check::sweeps_note(),
     );
 }

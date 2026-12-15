@@ -184,7 +184,7 @@ mod stats {
     pub(super) static LONGEST: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
     thread_local! {
         /// The thread's phase and since when.
-        pub(super) static NOW: std::cell::Cell<(u8, Option<std::time::Instant>)> = const { std::cell::Cell::new((0, None)) };
+        pub(super) static NOW: std::cell::Cell<(u8, Option<super::clock::Stamp>)> = const { std::cell::Cell::new((0, None)) };
     }
 }
 
@@ -195,7 +195,7 @@ pub(crate) fn timed<T>(f: impl FnOnce() -> T, kind: impl FnOnce(&T) -> Vm) -> T 
     #[cfg(feature = "diagnostics")]
     {
         use std::sync::atomic::Ordering::Relaxed;
-        let started = std::time::Instant::now();
+        let started = clock::Stamp::now();
         let r = f();
         let us = started.elapsed().as_micros() as u64;
         let k = kind(&r) as usize;
@@ -300,7 +300,7 @@ pub(crate) struct Entered(#[cfg(feature = "diagnostics")] u8);
 #[cfg(feature = "diagnostics")]
 fn switch_to(p: u8) -> u8 {
     use std::sync::atomic::Ordering::Relaxed;
-    let now = std::time::Instant::now();
+    let now = clock::Stamp::now();
     stats::NOW.with(|n| {
         let (was, since) = n.get();
         if let Some(since) = since
@@ -457,4 +457,228 @@ pub(crate) fn report(frames: f64) {
         per(all[3]) / 1e3,
         longest as f64 / 1e3
     );
+}
+
+/// The clock of the timers on the submission and recording paths: the
+/// processor's time stamp counter (`_rdtsc`, as `crate::descriptor::host`'s
+/// `drawstat` reads it), or the system's (`std::time::Instant`) with
+/// `LARP_RDTSC_TIMERS=0` or on a processor whose counter is not invariant.
+///
+/// On a machine whose performance counter is the HPET (a frequency of
+/// 14,318,180 Hz) every `Instant::now()` is a call into the kernel: about
+/// a microsecond on one thread, ten with eight threads asking at once,
+/// thirty with sixteen (Task 006, measured on the RTX 4080 Super's
+/// machine). The submission's timers read it some 12,700 times a frame and
+/// the recording threads 128,000: tens of milliseconds a frame spent
+/// reading the clock. The counter is read in the thread, in some twenty
+/// cycles.
+///
+/// An invariant counter runs at one rate whatever the processor's clock
+/// and is the same on every core, so an interval may span a move to
+/// another core or a wait. Its rate is measured against the system's
+/// clock as the host starts (two milliseconds) and again over the whole
+/// run at most once a second, at one system clock read each time. A
+/// [`Stamp`] is for intervals: its moments are not the system's (see
+/// [`Stamp::to_instant`]).
+pub(crate) mod clock {
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    use std::time::{Duration, Instant};
+
+    /// A moment on the timers' clock: the counter's ticks, or nanoseconds
+    /// since the clock started with the system's.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub(crate) struct Stamp(u64);
+
+    struct Clock {
+        tsc: bool,
+        base: Instant,
+        base_ticks: u64,
+    }
+
+    static CLOCK: OnceLock<Clock> = OnceLock::new();
+    /// Nanoseconds a tick (`f64` bits), and the tick it was last measured at.
+    static NS_PER_TICK: AtomicU64 = AtomicU64::new(0);
+    static MEASURED_AT: AtomicU64 = AtomicU64::new(0);
+
+    /// The clock, chosen and measured once (`LARP_RDTSC_TIMERS`, read here
+    /// only): called as the host starts so the line comes then.
+    pub(crate) fn start() {
+        clock();
+    }
+
+    fn clock() -> &'static Clock {
+        CLOCK.get_or_init(|| {
+            let asked = std::env::var("LARP_RDTSC_TIMERS").ok();
+            let wanted = !off(asked.as_deref());
+            let invariant = invariant_tsc();
+            let base = Instant::now();
+            if !(wanted && invariant) {
+                if wanted {
+                    tracing::warn!(
+                        "submission timers: the processor's time stamp counter is not invariant; the system's clock \
+                         is read (as with LARP_RDTSC_TIMERS=0)"
+                    );
+                } else {
+                    tracing::info!("submission timers: the system's clock (LARP_RDTSC_TIMERS=0)");
+                }
+                return Clock { tsc: false, base, base_ticks: 0 };
+            }
+            let base_ticks = ticks();
+            let (mut now, mut at) = (base, base_ticks);
+            while now.duration_since(base) < Duration::from_millis(2) {
+                (now, at) = (Instant::now(), ticks());
+            }
+            let rate = ns_per_tick(now.duration_since(base), at.wrapping_sub(base_ticks));
+            NS_PER_TICK.store(rate.to_bits(), Relaxed);
+            MEASURED_AT.store(at, Relaxed);
+            tracing::info!(
+                "submission timers: the processor's time stamp counter (invariant, {:.0} MHz) in place of the \
+                 system's clock (LARP_RDTSC_TIMERS=0 for that)",
+                1e3 / rate
+            );
+            Clock { tsc: true, base, base_ticks }
+        })
+    }
+
+    /// Whether `LARP_RDTSC_TIMERS` turns the counter off (`0`, `off`,
+    /// `false`, `no`).
+    fn off(asked: Option<&str>) -> bool {
+        asked.map(str::trim).is_some_and(|v| {
+            v == "0" || v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("no")
+        })
+    }
+
+    fn ns_per_tick(over: Duration, ticks: u64) -> f64 {
+        over.as_nanos() as f64 / ticks.max(1) as f64
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn ticks() -> u64 {
+        // SAFETY: reads the time stamp counter.
+        #[allow(unused_unsafe)]
+        unsafe {
+            core::arch::x86_64::_rdtsc()
+        }
+    }
+
+    #[cfg(not(target_arch = "x86_64"))]
+    fn ticks() -> u64 {
+        0
+    }
+
+    /// Whether the counter is invariant (CPUID 0x80000007, EDX bit 8): one
+    /// rate in every power state, the same on every core.
+    #[cfg(target_arch = "x86_64")]
+    fn invariant_tsc() -> bool {
+        use core::arch::x86_64::__cpuid;
+        // SAFETY: CPUID is on every x86-64 processor; the leaf is asked for
+        // only where the highest extended leaf reaches it.
+        #[allow(unused_unsafe)]
+        unsafe {
+            __cpuid(0x8000_0000).eax >= 0x8000_0007 && __cpuid(0x8000_0007).edx & (1 << 8) != 0
+        }
+    }
+
+    #[cfg(not(target_arch = "x86_64"))]
+    fn invariant_tsc() -> bool {
+        false
+    }
+
+    /// The rate now: measured again over the whole run where a second has
+    /// passed since it last was (by the rate known).
+    fn rate(c: &Clock, now: u64) -> f64 {
+        let rate = f64::from_bits(NS_PER_TICK.load(Relaxed));
+        let at = MEASURED_AT.load(Relaxed);
+        if (now.saturating_sub(at) as f64) * rate < 1e9 || MEASURED_AT.compare_exchange(at, now, Relaxed, Relaxed).is_err() {
+            return rate;
+        }
+        let (system, ticks) = (Instant::now(), ticks());
+        let again = ns_per_tick(system.duration_since(c.base), ticks.wrapping_sub(c.base_ticks));
+        NS_PER_TICK.store(again.to_bits(), Relaxed);
+        again
+    }
+
+    /// The time from `earlier` to `later`, none where `later` is not after it.
+    fn between(c: &Clock, earlier: u64, later: u64) -> Duration {
+        let d = later.saturating_sub(earlier);
+        if !c.tsc || d == 0 {
+            return Duration::from_nanos(d);
+        }
+        Duration::from_nanos((d as f64 * rate(c, later)) as u64)
+    }
+
+    impl Stamp {
+        /// Now.
+        #[inline]
+        pub(crate) fn now() -> Stamp {
+            let c = clock();
+            if c.tsc { Stamp(ticks()) } else { Stamp(c.base.elapsed().as_nanos() as u64) }
+        }
+
+        /// The time since `self`.
+        #[inline]
+        pub(crate) fn elapsed(self) -> Duration {
+            Stamp::now().duration_since(self)
+        }
+
+        /// The time from `earlier` to `self` (none where `self` is not later).
+        #[inline]
+        pub(crate) fn duration_since(self, earlier: Stamp) -> Duration {
+            between(clock(), earlier.0, self.0)
+        }
+
+        /// The system's moment for `self`: exact with the system's clock;
+        /// with the counter, within the measurement of its rate (for
+        /// comparing with moments taken with `Instant::now()`).
+        pub(crate) fn to_instant(self) -> Instant {
+            let c = clock();
+            c.base + if c.tsc { between(c, c.base_ticks, self.0) } else { Duration::from_nanos(self.0) }
+        }
+    }
+
+    impl std::ops::Sub for Stamp {
+        type Output = Duration;
+        #[inline]
+        fn sub(self, earlier: Stamp) -> Duration {
+            self.duration_since(earlier)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_switch_turns_the_counter_off_only_when_asked() {
+            assert!(!off(None));
+            assert!(!off(Some("1")));
+            assert!(!off(Some("on")));
+            assert!(!off(Some("")));
+            for v in ["0", " 0 ", "off", "OFF", "false", "No"] {
+                assert!(off(Some(v)), "{v}");
+            }
+        }
+
+        #[test]
+        fn intervals_follow_the_system_clock_and_never_run_backwards() {
+            let a = Stamp::now();
+            let system = Instant::now();
+            std::thread::sleep(Duration::from_millis(30));
+            let b = Stamp::now();
+            let (ours, theirs) = (b - a, system.elapsed());
+            // Within a millisecond (the rate is measured over two at least).
+            assert!(ours.abs_diff(theirs) < Duration::from_millis(1), "{ours:?} against {theirs:?}");
+            assert_eq!(a - b, Duration::ZERO);
+            assert!(a.elapsed() >= ours);
+            assert!(b.to_instant() >= a.to_instant());
+            assert!(b.to_instant().duration_since(a.to_instant()).abs_diff(ours) < Duration::from_micros(10));
+        }
+
+        #[test]
+        fn the_rate_is_nanoseconds_a_tick() {
+            assert_eq!(ns_per_tick(Duration::from_millis(2), 8_000_000), 0.25);
+            assert_eq!(ns_per_tick(Duration::from_nanos(5), 0), 5.0);
+        }
+    }
 }

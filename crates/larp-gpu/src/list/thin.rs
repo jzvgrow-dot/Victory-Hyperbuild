@@ -1081,7 +1081,7 @@ fn promote_pending(
 /// and lets the submitting thread steal & translate any queued recording in
 /// the batch before ever sleeping on a condvar.
 pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
-    let thin_t0 = std::time::Instant::now();
+    let thin_t0 = crate::vmcalls::clock::Stamp::now();
     let threshold = trace_us();
     let mut priority = None;
     let mut inline_us = 0u64;
@@ -1166,6 +1166,8 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
     }
     drop(priority);
     let last_done = if threshold != 0 && thin_t0.elapsed().as_micros() >= u128::from(threshold) {
+        // (the recordings' moments are the system's)
+        let thin_t0 = thin_t0.to_instant();
         slots.iter().flatten().filter_map(|r| {
             let t = *held(&r.inner).trace.as_deref()?;
             let finished = t.finished?;
@@ -1197,7 +1199,7 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
         );
         if let Some((finished, t, chunks)) = last_done {
             tracing::info!(
-                finished_after_submit_us = finished.duration_since(thin_t0).as_micros() as u64,
+                finished_after_submit_us = finished.duration_since(thin_t0.to_instant()).as_micros() as u64,
                 queue_us = t.queue_us,
                 translate_us = t.translate_us,
                 longest_chunk_us = t.longest_chunk_us,

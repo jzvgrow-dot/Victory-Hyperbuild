@@ -2082,6 +2082,11 @@ fn adapter_filter_rejects_software_and_accepts_both_hardware_vendors() {
 }
 
 fn create(usage: HostUse) -> windows::core::Result<Host> {
+    // The submission's timers' clock, and in a diagnostics build whether the
+    // hash sweeps run: each read once and said as the host starts.
+    crate::vmcalls::clock::start();
+    #[cfg(feature = "diagnostics")]
+    crate::bufobj::check::sweeps_on();
     // Before the device: vkd3d-proton reads its options when it is made.
     crate::pipeline::prepare_host();
     // And PIX's capture libraries hook its making.
@@ -6881,7 +6886,7 @@ fn relay_hand_back(back: &[Declared]) {
         return;
     }
     #[cfg(feature = "diagnostics")]
-    let scanning = std::time::Instant::now();
+    let scanning = crate::vmcalls::clock::Stamp::now();
     // Looked through without a lock: a piece that changes meanwhile (a
     // later flight writing, the title's bytes going in) is found now or by
     // that flight's landing, and the merge looks again under the lock.
@@ -7293,7 +7298,7 @@ fn hand_back(back: &[Declared]) {
         work.extend(spans.into_iter().map(|(from, to)| (shadow.clone(), from, to)));
     }
     #[cfg(feature = "diagnostics")]
-    let scanning = std::time::Instant::now();
+    let scanning = crate::vmcalls::clock::Stamp::now();
     let found = crate::shadow::find_all(&work);
     #[cfg(feature = "diagnostics")]
     crate::copystat::add(crate::copystat::C::BackScanUs, scanning.elapsed().as_micros() as u64);
@@ -7512,7 +7517,7 @@ impl Host {
     fn counted_list(&self, open: bool, compute: bool) -> windows::core::Result<HostList> {
         crate::made::at("host list", 0);
         #[cfg(feature = "diagnostics")]
-        let started = std::time::Instant::now();
+        let started = crate::vmcalls::clock::Stamp::now();
         #[cfg(feature = "diagnostics")]
         let before = private_bytes();
         let list = self.make_list(open, compute);
@@ -8300,7 +8305,7 @@ impl Host {
         }
         let due = crate::texevents::due();
         if !due.is_empty() {
-            let began = std::time::Instant::now();
+            let began = crate::vmcalls::clock::Stamp::now();
             for handle in due {
                 crate::descriptor::mirror_now(handle);
                 crate::texevents::tried(handle);
@@ -10806,7 +10811,7 @@ impl Host {
         // The profiler's zones of the stages from here to the return.
         let _zones = crate::submitzones::submission();
         #[cfg(feature = "diagnostics")]
-        let called = std::time::Instant::now();
+        let called = crate::vmcalls::clock::Stamp::now();
         #[cfg(feature = "diagnostics")]
         crate::copystat::submission_begins();
         // Diagnostics: the phases of the submission (`crate::vmcalls`).
@@ -10814,7 +10819,7 @@ impl Host {
         // One submission at a time from preparation to copy-back: snapshots
         // and the ranges shaders write are per host copy, not per submission.
         let mut submitted = submitted.unwrap_or_else(|| self.submitted.lock().unwrap_or_else(|e| e.into_inner()));
-        let locked = std::time::Instant::now();
+        let locked = crate::vmcalls::clock::Stamp::now();
         crate::cardmem::placeline::mover();
         crate::submitzones::to(crate::submitzones::Place::Plan);
         let was_working = working(true);
@@ -10872,7 +10877,7 @@ impl Host {
             // With the present sent ahead nothing else brings a moment
             // with nothing in the air: one is made for the sweep.
             #[cfg(feature = "diagnostics")]
-            let waiting = std::time::Instant::now();
+            let waiting = crate::vmcalls::clock::Stamp::now();
             self.settle(&mut submitted, WHY_SYNC);
             #[cfg(feature = "diagnostics")]
             {
@@ -10927,7 +10932,7 @@ impl Host {
         self.object_send(this_submission, prelude_sends.as_mut());
         // The ranges shaders write are counted for it (with the relay).
         crate::shadow::preparing(this_submission);
-        let started = std::time::Instant::now();
+        let started = crate::vmcalls::clock::Stamp::now();
         note_hitch_us(HITCH_PRE_PREP, (started - locked).as_micros() as u64);
         #[cfg(feature = "diagnostics")]
         let (lock, before) = ((locked - called).as_micros() as u64, (started - locked).as_micros() as u64);
@@ -11030,7 +11035,7 @@ impl Host {
                     self.flush_prelude_sends(prelude);
                 }
                 sendprep::blocked();
-                let settling = std::time::Instant::now();
+                let settling = crate::vmcalls::clock::Stamp::now();
                 {
                     let _phase = crate::vmcalls::enter(crate::vmcalls::Phase::RelayWait);
                     relay_wait(WHY_READ, |line| blocked_by(&line.written, &line.by_copy, runs, false).is_none());
@@ -11049,7 +11054,7 @@ impl Host {
                     self.flush_prelude_sends(prelude);
                 }
                 sendprep::blocked();
-                let settling = std::time::Instant::now();
+                let settling = crate::vmcalls::clock::Stamp::now();
                 self.settle(&mut submitted, WHY_STALE);
                 settled += settling.elapsed();
                 crate::watch::ask_once(&ranges);
@@ -11086,7 +11091,7 @@ impl Host {
                         self.flush_prelude_sends(prelude);
                     }
                     sendprep::blocked();
-                    let waiting = std::time::Instant::now();
+                    let waiting = crate::vmcalls::clock::Stamp::now();
                     {
                         let _phase = crate::vmcalls::enter(crate::vmcalls::Phase::RelayWait);
                         relay_wait(WHY_READ, |line| !met(line));
@@ -11183,7 +11188,7 @@ impl Host {
         // lists have not gone to the card.
         {
             #[cfg(feature = "diagnostics")]
-            let snapshots = std::time::Instant::now();
+            let snapshots = crate::vmcalls::clock::Stamp::now();
             crate::shadow::take_snapshots();
             #[cfg(feature = "diagnostics")]
             crate::copystat::add(crate::copystat::C::SnapshotUs, snapshots.elapsed().as_micros() as u64);
@@ -11198,7 +11203,7 @@ impl Host {
                 self.flush_prelude_sends(prelude);
             }
             sendprep::blocked();
-            let settling = std::time::Instant::now();
+            let settling = crate::vmcalls::clock::Stamp::now();
             self.settle(&mut submitted, WHY_MOST);
             settled += settling.elapsed();
         }
@@ -11251,8 +11256,12 @@ impl Host {
                 }
             }
         });
+        // (`LARP_DIAG_HASH_CHECK=0`: not this one, nor the write-combined
+        // heap's it runs)
         #[cfg(feature = "diagnostics")]
-        crate::bufobj::check::sweep();
+        if crate::bufobj::check::sweeps_on() {
+            crate::bufobj::check::sweep();
+        }
         #[cfg(feature = "diagnostics")]
         crate::shadow::object_check_sweep();
         // Taken buffers' and buffer objects' bytes
@@ -11299,7 +11308,7 @@ impl Host {
             self.sends_signal(&mut submitted, late);
             false
         };
-        let prepared = std::time::Instant::now();
+        let prepared = crate::vmcalls::clock::Stamp::now();
         // What the lists touch, kept with the flight for the other queue's
         // work while they may run; the lists behind the other queue's
         // flights they need. (Every signal of a host queue is made under the
@@ -11600,7 +11609,7 @@ impl Host {
         // which tell the title the GPU is done; each range once per
         // submission, however many dispatches declared it (the world's
         // passes declare the same big ranges dozens of times).
-        let copying = std::time::Instant::now();
+        let copying = crate::vmcalls::clock::Stamp::now();
         // For copies in the card's memory the compare has run there: the
         // pieces that differ are fetched and merged.
         if let Some(card) = &card {
@@ -12130,7 +12139,7 @@ impl HostList {
     /// that), and with the list closed.
     pub(crate) fn reset(&self) {
         #[cfg(feature = "diagnostics")]
-        let started = std::time::Instant::now();
+        let started = crate::vmcalls::clock::Stamp::now();
         self.finish_pending_close();
         self.clear();
         self.open();
@@ -12749,7 +12758,7 @@ impl HostList {
             return;
         }
         {
-            let started = std::time::Instant::now();
+            let started = crate::vmcalls::clock::Stamp::now();
             let at = self.notes.lock().unwrap_or_else(|e| e.into_inner()).len() as u32;
             if let Some((heap, _)) = self.stamps() && at < STAMPS - 1 {
                 // SAFETY: an open list and our query heap.
@@ -13697,7 +13706,7 @@ impl HostList {
             // declarations, 14,000 a frame, and a clock read each was part
             // of a run's 2.3% of the submitting thread in the clock.
             let started = matches!(step, Step::Copy(..) | Step::Fill(..) | Step::Run(_) | Step::Host(_) | Step::HostRead(..))
-                .then(std::time::Instant::now);
+                .then(crate::vmcalls::clock::Stamp::now);
             let since = || started.map_or(0, |s| s.elapsed().as_micros() as u64);
             let copied = match step {
                 &Step::Copy(dst, src, len, made) => {
@@ -13858,7 +13867,7 @@ impl HostList {
                         batch.flush_one(shadow);
                     }
                     #[cfg(feature = "diagnostics")]
-                    let snapshot = std::time::Instant::now();
+                    let snapshot = crate::vmcalls::clock::Stamp::now();
                     let _phase = crate::vmcalls::enter(crate::vmcalls::Phase::Declare);
                     shadow.writing(*address, *len);
                     #[cfg(feature = "diagnostics")]
@@ -14005,8 +14014,8 @@ impl Batch {
     fn update<const PARALLEL: bool>(gathered: Gathered, bytes: &AtomicU64) {
         // Parallel batches publish elapsed time once at the join. A present
         // may sample or drain the counters while the workers are running.
-        let timer = || (cfg!(feature = "diagnostics") || !PARALLEL).then(std::time::Instant::now);
-        let record = |started: Option<std::time::Instant>, copied: usize| {
+        let timer = || (cfg!(feature = "diagnostics") || !PARALLEL).then(crate::vmcalls::clock::Stamp::now);
+        let record = |started: Option<crate::vmcalls::clock::Stamp>, copied: usize| {
             let us = started.map_or(0, |at| at.elapsed().as_micros() as u64);
             if !PARALLEL {
                 PREPARING[0].fetch_add(us, Ordering::Relaxed);
@@ -14069,7 +14078,7 @@ impl Batch {
         // not one per copy.
         let ahead = self.refreshes.len() > 1;
         if ahead {
-            let started = std::time::Instant::now();
+            let started = crate::vmcalls::clock::Stamp::now();
             let ranges: Vec<(usize, usize)> = self
                 .refreshes
                 .iter()
@@ -14087,7 +14096,7 @@ impl Batch {
             let bytes = self.wide_bytes.get_or_insert_with(Default::default);
             let worker_bytes = bytes.clone();
             let copy = move |gathered| Self::update::<true>(gathered, &worker_bytes);
-            let started = std::time::Instant::now();
+            let started = crate::vmcalls::clock::Stamp::now();
             #[cfg(feature = "diagnostics")]
             {
                 // Diagnostics ([`WIDE_REFRESH`]): each job's time, the longest,
@@ -14098,7 +14107,7 @@ impl Batch {
                 let items: Vec<_> = self.refreshes.drain(..).collect();
                 let times_work = times.clone();
                 crate::shadow::wide_for_each(items, move |gathered| {
-                    let at = std::time::Instant::now();
+                    let at = crate::vmcalls::clock::Stamp::now();
                     copy(gathered);
                     let us = at.elapsed().as_micros() as u64;
                     times_work[0].fetch_add(us, Ordering::Relaxed);
@@ -14187,7 +14196,7 @@ pub(crate) fn copy_mapped(dst: *mut u8, src: *const u8, len: usize, title_dst: b
         crate::watch::writing(dst as usize, len)
     });
     #[cfg(feature = "diagnostics")]
-    let moved = std::time::Instant::now();
+    let moved = crate::vmcalls::clock::Stamp::now();
     // Into title memory: through the kernel (its protection is the
     // title's, or ours just given back; `crate::safecopy` reads in place
     // only into memory of ours).
@@ -14206,7 +14215,7 @@ pub(crate) fn copy_mapped(dst: *mut u8, src: *const u8, len: usize, title_dst: b
     #[cfg(feature = "diagnostics")]
     crate::copystat::add(crate::copystat::C::Fallbacks, 1);
     #[cfg(feature = "diagnostics")]
-    let sparse = std::time::Instant::now();
+    let sparse = crate::vmcalls::clock::Stamp::now();
     if !title_dst && len >= 64 << 10 {
         read_sparse(src, dst, len);
     } else {
