@@ -526,3 +526,269 @@ Every run gets an entry. Verifiable claims only.
   profile-write call — then merge, profile-use rebuild, and a play
   check. No PGO performance claim is made anywhere in this repo
   until that play check exists.
+
+## 2026-12-14 — CPU-submit verification run 1 (cs3): recording order live, zero violations
+
+- Build: cpusubmit gate exe 38,565,376 B, sha256
+  16B2366001C4D8C94EAC6A9DC45F334BDE6E29B32586AAE2C4C46CA7A8DBA92C
+  (cde1c03 CPU-submit recording-order/coalescing + a 1-line settings
+  rebrand). First launches crashed in ~2 s: the fresh gate tree was
+  missing the D3D12\ Agility SDK folder; copying it in fixed the
+  startup crash deterministically.
+- Run: PID 23912, picker cleared and verified, ~10 min in-world under
+  the cap, clean CloseMainWindow exit (no crash). Final log
+  107,892,190 B. Evidence: cs3-run1-evidence-2026-12-14.md in the
+  build workspace.
+- FPS: 102 in-world samples, mean 11.09 fps rendered. On-foot segment
+  mean 12.4 fps (n=60); driving + major-accident segment mean
+  9.21 fps, min 3.8 (n=42).
+- Recording order: lists_known = 56–57 across all 99 records — the
+  mechanism is live. Send-as-prepared: ms_gained_per_frame mean 7.26
+  over 148 records (last 9.59); order_violations = 0 and
+  sent_with_unsent_dependency = 0 in every record.
+- Memory: private memory ballooned to 38,621 MB during the run
+  (2.4x the 16.0 GB cap) — recorded as the prime suspect for
+  later-session crashes, not as a submit-mechanism verdict.
+
+## 2026-12-14 — CPU-submit verification variant 1 (cs4): coalesce report clean, zero violations
+
+- Config: LARP_SUBMIT_COALESCE=report on the same cpusubmit gate
+  build as cs3 (report-only counters, no behaviour change).
+- Run: PID 26272, picker cleared and verified ~11:50 PST, full
+  10-minute in-world cap, snapshot captured before a clean
+  CloseMainWindow exit (no crash). Snapshot 139,805,756 B.
+  Evidence: cs4-run/cs4-evidence-2026-12-14.md in the build
+  workspace.
+- FPS: 157 in-world samples, mean 14.52 fps rendered, min 3.6,
+  max 54.9; last sample 14.6 fps. (cs3's 11.09 mean covered a
+  different segment mix; no like-for-like delta is claimed.)
+- Coalescing report (230 records): last record submissions=465,
+  outside_steps 0.355 ms/submission, plan_check 0.055 ms/frame,
+  later_groups_waited_for_flights=0, unmatched=0, all cut-offs 0,
+  targets_missed=0. Send-as-prepared: ms_gained_per_frame 8.07
+  (last record), groups_per_frame 6.46; order_violations = 0 and
+  sent_with_unsent_dependency = 0 in every record.
+- Memory: private memory 35,977 MB at closeout (~2.2x the 16.0 GB
+  cap) — the cs3 balloon persists under this config and remains
+  the prime suspect in the maxed Series X crash lane.
+
+## 2026-12-14 — CPU-submit verification variant 2 (cs5): kill-switch baseline reproduces, mechanism confirmed
+
+- Config: LARP_RECORD_ORDER=0 on the same cpusubmit gate build as
+  cs3/cs4. Prediction: sendprep gain returns to the ~1.85 ms/frame
+  baseline with recording order off.
+- Run: PID 22560, picker cleared (bounded 12:13–12:17 PST), full
+  10-minute in-world cap, snapshot captured before a clean
+  CloseMainWindow exit (no crash). Snapshot 132,987,494 B, pull
+  byte-size exact. Evidence: cs5-run/cs5-evidence-2026-12-14.md in
+  the build workspace.
+- FPS: 137 in-world samples, mean 14.46 fps rendered, min 7.1,
+  max 21.2 — essentially identical to cs4's 14.52 in-world mean.
+- Kill-switch verdict: ms_gained_per_frame in-world mean 1.86
+  (143 records; all-record mean 1.41 over 219) vs cs3 mean 7.26 /
+  cs4 last 8.07 with the mechanism on — the gain collapses to the
+  predicted baseline, so the recording-order mechanism is what
+  cs3/cs4 measured. groups_per_frame in-world mean 1.34 (cs4 last
+  6.46). order_violations = 0 and sent_with_unsent_dependency = 0
+  in every record.
+- Memory: private memory 38,387 MB at closeout (~2.4x the 16.0 GB
+  cap) — the balloon persists across all three cs configs and
+  remains the prime suspect in the maxed Series X crash lane.
+
+## 2026-12-14 — AC-376 Step 5 verify run: marker never drawn on format 24 (never-drawn verdict)
+
+- Run: xanax.exe PID 24900 from the ac376 gate tree, launched
+  14:17 MST with runtime subdirs staged (dlss/fsr/streamline/D3D12
+  + mods with only ac376_testmod.dll, 111,616 B). Settings:
+  frame_generation = 2x dlss, frame_generator = dlss. Testmod
+  handshake version=1, registered, callbacks flowing from launch.
+- Picker: the run sat at the account picker first (flat 60.0 fps,
+  streamed textures placed 0). Enter was sent at ~14:20 MST; the
+  clear was verified at 14:22 MST by the memory jump to
+  8,589,260 K and streamed textures placed 27,731 — in-world from
+  that point.
+- In-world fps (Meter series): variable, host-bound — an early
+  in-world window read 13.1 / 7.8 / 18.7 / 9.1 / 15.8 / 16.1 /
+  19.9 / 17.0 / 9.9 / 14.4 / 8.8 / 19.6 fps; the final 20 samples
+  at closeout were mostly 17–18 fps (range 12.3–45.0 in that
+  window). 221 fps lines in the final snapshot. Private memory
+  30,476 MB at closeout — over the 16.0 GB cap, consistent with
+  the known balloon, not an AC-376 verdict.
+- Jake's session segment (he took the controls mid-run; the run
+  was left running past the cap under him and exited only on his
+  "I'm done" at 14:31 MST): 2 deaths/respawns, 2 heavy police
+  chases (3-star wanted), an explosion, land traversal/streaming,
+  people hit, cars destroyed, and a huge jump off a highway ramp
+  into the side of the highway that killed a cop on impact,
+  followed by driving away — vehicle physics, air control,
+  impact, wanted escalation, AI, particles and respawn flow all
+  exercised while the readbacks ran.
+- AC-376 tally: testmod callbacks reached #33900, ALL
+  format=24 back=1920x1080, with the one-time log "not a plain
+  4-byte format; marker skipped". 113 readback lines in the
+  final snapshot, every one "ac376 readback: tally=0 of 57600
+  format=24 pitch=2048".
+- Verdict: tally=0 here means NEVER-DRAWN, not lost-under-FG.
+  The presented back buffer stayed format 24 for the entire run,
+  picker and in-world, so the marker was skipped by design on
+  every callback and there was nothing for the readback to find.
+  Marker visibility under FG remains unproven. The instrument
+  fix is to target the presented format (draw the marker in a
+  format-24-compatible form, or hook a surface that carries a
+  plain 4-byte format), then re-run Step 5.
+- Closeout: final snapshot captured on the desktop before exit
+  (ac376-verify-snap.log, 131,827,456 B at 13:33:30 PST desktop;
+  the local pull later completed byte-exact at 131,827,456 B —
+  clean-copy stats from it: 221 fps lines, all-run mean 30.01
+  including the flat-60 picker period, min 4.1 / max 60.7;
+  113 readbacks, all tally=0 format=24; 36 streamed-textures-
+  placed lines). Exit was
+  a clean CloseMainWindow (returned True) on Jake's authorization;
+  xanax.exe PID 24900 confirmed gone afterward. No crash.
+
+## 2026-12-14 — Round-2 Series X verification run (r2sx): maxed settings survive the full cap, settled ~15.1 fps, no crash
+
+- Run: xanax.exe PID 3852, launched 13:55 PST desktop (14:52 MST) from the
+  release tree with runtime subdirs staged (dlss/fsr/streamline), settings
+  `--console series-x` at the maxed Series X profile. This is the round-2
+  verification of Claude's CPU-submit patch at maxed settings (round 1:
+  sendprep +7.26 ms/frame, zero order violations, private memory balloon
+  38,621 MB flagged as prime crash suspect).
+- Picker: poll 1 (13:59 PST) was picker-class — flat 60.0 fps, 14
+  draws/frame, working set 2,542,324 K. Enter sent via the foreground-
+  verified task; clear verified at poll 2 by working set 11,177,972 K,
+  draws ~6,900/frame and log growth 404,638 -> 2,546,766 B. No poll
+  before the clear counts as data.
+- In-world: 103 fps samples under 30 fps from 22:01:02Z to 22:09:50Z
+  (~8.8 min in-world, inside the 10-minute cap). Settled mean 15.08 fps
+  excluding the first 5 samples (range 4.3-16.2); the final 16 samples
+  (22:07:53-22:09:09Z) were a tight 15.6-16.0 fps. Hitch lines show
+  gpu_wait 40.6-50.4 ms as the dominant wait.
+- Crash lane: NO crash, NO panic, NO Breakpad in the full snapshot
+  (4,625,350 B, pulled byte-complete). The maxed Series X settings ran
+  the whole cap — the max-set crash did not reproduce this run.
+- Memory: private memory 37,193 MB at poll 2, 36,602 MB at closeout —
+  the balloon persists at ~36-37 GB (round 1: 38,621 MB) but did not
+  kill this run; recorded as efficiency data, still the open suspect
+  for the crash lane.
+- Closeout: full snapshot captured before exit; clean CloseMainWindow
+  (returned True) at 14:10:36 PST; xanax.exe confirmed gone afterward.
+  Evidence: ~/workspace/victory-fork-build/r2sx-run2-clean-2026-12-14.txt
+  (cleaned full log), r2sx-poll-1502-result.txt, r2sx-poll-1507-result.txt,
+  r2sx-closeout-1507-result.txt.
+
+## 2026-12-14 — AC-376 Step 5 re-run (b75a94c format-24 fix build): marker still not counted, tally=0
+
+- Run: xanax.exe PID 756 from the new ac376 gate tree, launched
+  ~15:27 MST. Purpose-built re-run: b75a94c format-24 fix, testmod
+  ONLY in the gate mods folder, `--console series-s`, FG 2x, 10-min
+  in-world cap under the Dec 14 run-length rule.
+- Picker: the run sat at the account picker first (flat 60.0 fps,
+  streamed textures placed 0 at the 15:33 poll). Enter was sent at
+  ~15:33-15:36 MST (foreground-verified, hwnd 66783104); the clear
+  was verified by the memory/streaming jump at the 15:37 poll —
+  in-world from ~15:36 MST, cap ending ~15:46 MST.
+- In-world fps (Meter series): steady ~17 rendered. The final 20
+  samples at closeout were 13.8-18.0 fps (mostly 17-18, 55.5-58.1
+  ms/frame, one 72.5 ms frame); FG 2x posture = ~34-36 presented.
+  232 fps lines in the full snapshot (picker flat-60 period
+  included). Private memory 28,980 MB at closeout — still well
+  over the 16.0 GB cap; the known balloon, supporting evidence
+  for the AGY Task 001 crash lane, not an AC-376 verdict.
+- AC-376 tally: testmod callbacks reached #36,300, ALL format=24
+  back=1920x1080 handshake_version=1. 121 readback lines in the
+  full snapshot, EVERY one "ac376 readback: tally=0 of 57600
+  format=24 pitch=2048 compared=r10g10b10a2-unorm
+  word=0xfff003ff"; tally_nonzero=0 for the whole log. Unlike the
+  earlier Step 5 run, this build logged NO "marker skipped" line
+  in either the verify log or the testmod log (count 0 in both).
+- Verdict: Step 5 success criterion (tally > 0) NOT met on the
+  format-24 fix build either. Recorded as marker-not-counted
+  despite correct format/word — visibility is NOT claimed from
+  callbacks alone. The callbacks fire and the readback compares
+  the expected word, but the marker pixels never appear in the
+  compared region; the fix's draw path vs the readback's compared
+  surface/region remains the open instrument question.
+- Closeout: full snapshot captured on the desktop BEFORE exit
+  (ac376s5-verify-snap.log, 135,087,826 B, byte-equal to the live
+  log at capture 14:49:24 PST desktop). No crash markers in the
+  snapshot (Breakpad 0, panicked 0). Exit via the
+  interactive-session task: CloseMainWindow returned True,
+  PID 756 confirmed GONE at 14:50:15 PST. Evidence:
+  ~/workspace/victory-fork-build/ac376s5-closeout-1547-result.txt,
+  ac376s5-exit-1547-result.txt, ac376s5-poll-1543-result.txt.
+
+## 2026-12-14 — Balloon-probe run (Claude round-4 fix, HEAD 56d7175): balloon NOT contained — 36,647 MB private, load-phase step, fps stable ~8 at Series X
+
+- Run: xanax.exe PID 27892 from the new balloon gate tree
+  D:\victory-balloon-gate (cargo diag exit 0, 4m 06s; exe
+  38,583,296 B, sha256
+  2F1E5BE7E033B7D3422D8E6619631C68EC5B104146EAC9E7F34205322D4A41C0),
+  Series X, LARP_MEM_LOG=1 + LARP_GPU_TIMING=1. Fix under test:
+  HostList::clear() clearing card_declared/card_closed/card_fills
+  plus the DXCache session-long trim, both switches verified
+  present in-tree at build start.
+- Picker: sat at the account picker first (streamed textures
+  placed 0). Enter sent; clear verified ~16:07 MST by the working
+  set jump to 13,633,776 K, streamed textures placed 27,244, and
+  fps leaving the flat 60.0 plateau. In-world clock from the
+  clear; 10-minute cap ~16:17 MST. Six polls across the run.
+- Private memory: 13,621 MB at picker -> 34,949 MB at world load
+  -> 36,490 (poll 4) -> 36,554 (poll 5) -> 36,647 MB at closeout.
+  The round-4 fix did NOT contain the balloon: private memory
+  stepped to ~35 GB at load (above the 28,980 MB AC-376 Step 5
+  peak at the same phase) and then plateaued — only +93 MB in
+  the final interval. The balloon reads as a load-phase step,
+  not a steady in-world leak in this window; it remains 2.29x
+  the 16.0 GB cap.
+- In-world fps (Meter series): 151 fps lines total; steady
+  7.5-8.2 fps at Series X (122-134 ms/frame, submit ~40-47 ms,
+  one 6.6 fps sample), stable and not degrading with memory.
+  Closeout hitch lines: gpu_wait ~80 ms dominant, prep
+  38.5-50.1 ms, copies 16.1-17.1 ms.
+- MEM_LOG at closeout: 89 host lists live, oldest 88 lists ago
+  (flat vs 90/89 at poll 4); pager pool budget 6,236.0 MB, arena
+  committed 2,895.5 MB (flat/down vs 2,921.8 at poll 4).
+- Crash lane: no crash, no Breakpad (count 0), no panic.
+- Closeout: full readout captured before exit (poll 6);
+  CloseMainWindow returned True, PID 27892 confirmed gone,
+  final log 88,646,616 B. Evidence:
+  ~/workspace/victory-fork-build/balloon-probe-evidence-2026-12-14.md,
+  balloon-poll6-1617-result.txt, balloon-exit-1617 result on the
+  desktop.
+- Next: AGY Task 003 + Claude round 5 sized on this evidence
+  (per Jake's 15:48 standing order), then the v0.7.3 rebase +
+  Xanax release package.
+
+## 2026-12-14 — AGY Task 002 Step 1 Run A (pacing probe baseline, HEAD 56d7175 diag): closed cleanly at the 10-min cap, Reflex share large in hitch intervals
+
+- Run: xanax.exe PID 24148 from D:\victory-balloon-gate\target\diag (exe 38,583,296 B, sha256 2F1E5BE7E033B7D3422D8E6619631C68EC5B104146EAC9E7F34205322D4A41C0), Series X, LARP_CARD_TIMES=1 + LARP_HITCH_MS=40. Picker cleared and verified ~16:34 MST (working set 8,380,996 K -> 12,990,976 K, world streaming flowing); in-world clock from the clear, 10-min cap ~16:44 MST.
+- Closeout readout captured BEFORE exit (pacing-a-close-1642, desktop 15:44:19 PST): log 108,917,568 B at capture, final 109,547,562 B; cumulative counts card_clock 830, LARP_CARD_TIMES 2,007, Reflex-since lines 168 (last samples 71-73 frames per line), settle lines 9,835, presents-sent-ahead lines 832, hitch lines 7,504, WHY_ literal 0 (settle lines are the bucket carrier, sampled values 0.0).
+- Private memory: 13,774 MB at preload -> 35,008 at picker clear -> 37,229 (poll 3) -> 37,313 MB at closeout: same load-phase step shape as the balloon-probe run, flat in-world, 2.33x the 16.0 GB cap.
+- Sampled hitch at 23:38:59Z: dt 74.5 ms, prep 38.6, reflex_ms 53.4, thin_wait 23.0, gpu_wait 0.0, present 0.9, draws 7,309 — Reflex sleep is a large share of that interval, consistent with AGY Task 002 Rank 2; a verdict needs the Run B A/B (FG off + Reflex off together).
+- Crash lane: no crash, no kill. Exit via interactive task PacingClose1642: CloseMainWindow=True (hwnd 12781638), PID 24148 confirmed GONE.
+- Evidence: ~/workspace/victory-fork-build/pacing-a-close-1642-result.txt, pacing-a-poll1-1627-result.txt, pacing-a-poll2-1632-result.txt, pacing-a-poll3-1637-result.txt.
+- Next: Run B with LARP_FRAME_GENERATION=off + LARP_REFLEX=off TOGETHER (same env otherwise), then read the AGY Task 002 section 3 verdict table.
+
+## 2026-12-14 — AGY Task 002 Step 1 Run B (FG off + Reflex off, HEAD 56d7175 diag): closed cleanly at the 10-min cap, reflex_ms 0.0 throughout, settled fps ~16
+
+- Run: xanax.exe PID 27592 from D:\victory-balloon-gate\target\diag (exe 38,583,296 B, sha256 2F1E5BE7E033B7D3422D8E6619631C68EC5B104146EAC9E7F34205322D4A41C0 — identical to Run A), Series X, env LARP_FRAME_GENERATION=off + LARP_REFLEX=off TOGETHER (FG override makes Reflex-off alone a no-op) + LARP_CARD_TIMES=1 + LARP_HITCH_MS=40. In-world verified by poll 1 at 15:55 PST (memK 13,061,064, fps off the picker plateau, streaming flowing); exact picker-clear moment not directly observed, so the 10-min cap was measured conservatively from that verification (close by ~16:05 PST).
+- Closeout readout captured BEFORE exit (pacing-b-close-1702, desktop 16:04:07 PST): log 118,347,854 B at capture, final 120,423,944 B; cumulative counts card_clock 872, LARP_CARD_TIMES 2,097, Reflex-since lines 175, settle lines 10,309, presents-sent-ahead lines 873, Present call 176, swap chain 910, hitch lines 8,917, WHY_ literal 0. Three in-world polls total (launch poll + polls 1-2 + closeout readout).
+- Private memory: 36,928 MB at poll 1 -> 36,492 (poll 2) -> 38,232 MB at closeout: same load-phase balloon shape as Run A, ~2.3x the 16.0 GB cap, flat-to-rising in-world, not a kill reason.
+- FPS: early in-world samples 8.3-16.9 fps (polls 1-2, inner 33-104 ms); the final settled segment (00:03:22-00:04:19Z) held 15.4-16.3 fps at 61-65 ms/frame (inner 38-51 ms) — steadier and higher than Run A's sampled hitch window, but the runs were not sampled identically, so this is not by itself an A/B verdict.
+- A/B signal: Run B tail hitch (00:04:22Z) dt 63.6 ms, prep 47.9, thin_wait 10.5, reflex_ms 0.0, copies 17.3, draws 4,791 vs Run A's sampled hitch reflex_ms 53.4 of a 74.5 ms interval. Reflex sleep is confirmed REMOVED from the interval under FG-off+Reflex-off, consistent with AGY Task 002 Rank 2; the formal section 3 verdict table read remains the next step.
+- Crash lane: no crash, no kill. Exit via interactive task PacingBClose1702: CloseMainWindow=True, PID 27592 confirmed GONE.
+- Evidence: ~/workspace/victory-fork-build/pacing-b-close-1702-result.txt, pacing-b-poll1-1652-result.txt, pacing-b-poll2-1657-result.txt, pacing-b-launch-1647.ps1.
+- Next: read the AGY Task 002 section 3 verdict table from this A/B, then AGY Task 003 + Claude round 5 per Jake's 15:48 standing order, then the v0.7.3 rebase + Xanax release package.
+
+## 2026-12-14 — AC-376 Section 5 overlay probe run (diag 80570b9, Series S, FG 2x, LARP_OVERLAY_PROBE=1 + LARP_SL_BUFFERS=3): closed at the cap, in-world readback seam reads zeros — Seam A NOT proven
+
+- Run: xanax.exe PID 29680, diag 80570b9, Series S profile + DLSS FG 2x, LARP_OVERLAY_PROBE=1 + LARP_SL_BUFFERS=3. Picker clear verified per the account-picker rule (Enter via ProbeEnter1757, foreground matched; working set 1,886,244 K -> 8,152,060 K, log 31,301,258 -> 63,854,464 B, fps off the flat-60 plateau, 9,039 kept / 20,049 shown textures). In-world from ~00:57Z; closed before the 10-min in-world cap.
+- In-world fps (larp_gpu::host Meter series, 25 samples 00:57:02-00:59:05Z): 19.1-22.0, ~21.2 mean, 45.5-52.4 ms/frame. Final segment at closeout (01:02:55-01:04:06Z, 15 samples): 21.5-22.0 steady, one 15.9 dip, last sample 20.3 fps.
+- Overlay probe: 881+ overlay_probe lines, frames to 32880 at closeout, format=24, hdr_active=true, 1920x1080, drawn=true throughout — the probe drew on every sampled frame.
+- Readback verdict (the point of the run): PICKER-frame tally (frame 18060) had seam_a_word=0xe2850a08 MATCHING expected_word, ext_cb_word=0xcda2c8b4 differing. IN-WORLD tally lines are uniformly seam_a_word=0x00000000, ext_cb_word=0x00000000 vs expected_word=0xe2850a08, and the ac376 readback tally stayed 0 of 57600 (word=0xfff003ff) on every in-world sample, including the closeout capture. The picker tally is NOT the in-world verdict and is not quoted as one.
+- Section 5 decision matrix (AGY Task 003 report): the in-world observation lands on the last row — seam_a_word != expected_word in the post-overlay::record readback — whose prescribed action is: inspect with LARP_D3D12_DEBUG=1 + the planes.rs warning log and fix the planes::record format-24/PQ path before proceeding. Recorded caveat: both seam words read exactly zero (not a wrong non-zero word), which is also consistent with the readback sampling a cleared or wrong region; the matrix row stands as the governing verdict until that distinction is resolved, and Seam A is NOT claimed proven.
+- SL_BUFFERS / PRELOAD_NO_DEPTH literal hits: 0 in the log (strings not logged verbatim — unresolved, not a failure).
+- Closeout: full readout captured BEFORE exit (probe-close-1807, desktop 17:04:07 PST): log 98,973,702 B at capture, final 99,119,992 B; CloseMainWindow=True, PID 29680 confirmed GONE. No crash, no kill.
+- Evidence: ~/workspace/victory-fork-build/probe-close-1807-result.txt, probe-poll-1757-result.txt, probe-tally-1802-result.txt, probe-enter-1757.ps1.
+- Next: AGY Task 003 full Seam A call + Claude round 5 follow-ups per Jake's 15:48 standing order (the planes::record format-24/PQ fix above is first input), then the v0.7.3 rebase. Release package stays with the main chat per its 17:57/17:59 notes — this queue does not duplicate it.
