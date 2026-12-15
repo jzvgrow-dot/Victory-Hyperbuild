@@ -4869,68 +4869,60 @@ async function changeLanguage(value: string): Promise<void> {
   void saveConfig().catch(() => { /* saveConfig already reports errors. */ })
 }
 
-// Startup sequence (Jake's order, Dec 7 + Dec 14, 2026 — hardened
-// Dec 14 evening at his explicit ruling): the brand splash (splash.jpg)
-// shows for its full beat, UNSKIPPABLE; then the intro video (intro.mp4,
-// Jake's pick) plays end to end, UNSKIPPABLE; only when the video
-// finishes does main() load the rest of the launcher. No click, keypress
-// or timeout cuts the sequence short. The only ways past it are the
-// video actually ending, an asset failing to load/play at all (a broken
-// file must never brick startup), or the Bootstrap kill switch
-// (LARP_LAUNCHER_INTRO=0) turning the whole sequence off.
+// Startup sequence (Jake's order, Dec 7 + Dec 14, 2026 — unskippable
+// per his Dec 14 evening ruling): the brand splash (splash.jpg) shows
+// for its full beat, then the intro video (intro.mp4, Jake's pick)
+// plays end to end — NEITHER can be skipped: no click, keypress or
+// timeout dismisses the overlay. Loading proceeds underneath the whole
+// sequence (settings, runtimes, hardware); the shell is simply covered
+// until the video ends. The only ways the overlay comes down early are
+// an asset failing to load/play at all (a broken file must never trap
+// the UI) or the Bootstrap kill switch (LARP_LAUNCHER_INTRO=0).
 const INTRO_SPLASH_MS = 1_600
 
-function playIntro(): Promise<void> {
-  return new Promise((resolve) => {
-    const overlay = document.createElement('div')
-    overlay.className = 'intro-overlay'
-    const splash = document.createElement('img')
-    splash.src = 'splash.jpg'
-    splash.alt = ''
-    overlay.append(splash)
-    document.body.append(overlay)
+function playIntro(): void {
+  const overlay = document.createElement('div')
+  overlay.className = 'intro-overlay'
+  const splash = document.createElement('img')
+  splash.src = 'splash.jpg'
+  splash.alt = ''
+  overlay.append(splash)
+  document.body.append(overlay)
 
-    // Preload the video during the splash so playback starts on the swap.
-    const video = document.createElement('video')
-    video.src = 'intro.mp4'
-    video.playsInline = true
-    video.preload = 'auto'
-    video.load()
+  // Preload the video during the splash so playback starts on the swap.
+  const video = document.createElement('video')
+  video.src = 'intro.mp4'
+  video.playsInline = true
+  video.preload = 'auto'
+  video.load()
 
-    let done = false
-    const finish = () => {
-      if (done) return
-      done = true
-      overlay.remove()
-      resolve()
-    }
-    const startVideo = () => {
-      if (done) return
-      splash.remove()
-      overlay.append(video)
-      video.addEventListener('ended', finish)
-      video.addEventListener('error', finish, true)
-      void video.play().catch(() => {
-        // Autoplay with sound is commonly blocked; retry muted, and if
-        // even that fails, proceed to loading instead of trapping the UI.
-        video.muted = true
-        void video.play().catch(finish)
-      })
-    }
-    // A splash that fails to load goes straight to the video; the video
-    // itself always gets its full beat.
-    splash.addEventListener('error', startVideo)
-    window.setTimeout(startVideo, INTRO_SPLASH_MS)
-  })
+  let swapped = false
+  const startVideo = () => {
+    if (swapped) return
+    swapped = true
+    splash.remove()
+    overlay.append(video)
+    video.addEventListener('ended', () => overlay.remove())
+    video.addEventListener('error', () => overlay.remove(), true)
+    void video.play().catch(() => {
+      // Autoplay with sound is commonly blocked; retry muted, and if
+      // even that fails, drop the overlay instead of trapping the UI.
+      video.muted = true
+      void video.play().catch(() => overlay.remove())
+    })
+  }
+  // A splash that fails to load goes straight to the video; the video
+  // itself always gets its full run.
+  splash.addEventListener('error', startVideo)
+  window.setTimeout(startVideo, INTRO_SPLASH_MS)
 }
 
 async function main(): Promise<void> {
   boot = await invoke<Bootstrap>('bootstrap')
   config = boot.config
-  // Jake's order: splash, then the full intro video, THEN the rest of
-  // the launcher loads. Nothing below this line runs until the video
-  // has played out (see playIntro).
-  if (boot.introVideo) await playIntro()
+  // Splash + intro video play over the shell, unskippable, while
+  // everything below loads underneath (see playIntro).
+  if (boot.introVideo) playIntro()
   await setLanguage(config.language, boot.systemLanguage).catch(() => setLanguage('en', null))
   mountShell()
   definitions = new Map(boot.definitions.map(def => [def.key, def]))
