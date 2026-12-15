@@ -337,18 +337,21 @@ pub fn active() -> bool {
 }
 
 /// Swap-chain buffer count when Streamline owns the swap chain.
-/// Defaults to 2 (proven to engage RTX 50 flip metering); `LARP_SL_BUFFERS`
-/// overrides within `2..=8` for diagnostics.
+/// Defaults to 3, for the RTX 4080 Super this build is tuned for (2 was an
+/// RTX 50 tuning, for its flip metering); `LARP_SL_BUFFERS` overrides within
+/// `2..=8` (`LARP_SL_BUFFERS=2` for the old default).
 pub(crate) fn buffers() -> u32 {
     static BUFFERS: OnceLock<u32> = OnceLock::new();
-    *BUFFERS.get_or_init(|| {
-        std::env::var("LARP_SL_BUFFERS")
-            .ok()
-            .and_then(|s| s.trim().parse::<u32>().ok())
-            .map(|n| n.clamp(2, 8))
-            .unwrap_or(2)
-    })
+    *BUFFERS.get_or_init(|| buffers_from(std::env::var("LARP_SL_BUFFERS").ok().as_deref()))
 }
+
+/// The buffer count for `LARP_SL_BUFFERS` set to `value`.
+fn buffers_from(value: Option<&str>) -> u32 {
+    value.and_then(|s| s.trim().parse::<u32>().ok()).map(|n| n.clamp(2, 8)).unwrap_or(DEFAULT_BUFFERS)
+}
+
+/// [`buffers`] without `LARP_SL_BUFFERS`.
+const DEFAULT_BUFFERS: u32 = 3;
 
 fn api() -> Option<&'static Api> {
     API.get()?.as_ref().ok()
@@ -1158,5 +1161,21 @@ mod tests {
     fn dlssg_rearm_fails_without_streamline() {
         assert!(super::api().is_none());
         assert_eq!(super::dlssg_rearm(2), None);
+    }
+}
+
+#[cfg(test)]
+mod buffer_tests {
+    use super::*;
+
+    #[test]
+    fn three_buffers_unless_overridden_as_before() {
+        assert_eq!(buffers_from(None), 3);
+        assert_eq!(buffers_from(Some("")), 3);
+        assert_eq!(buffers_from(Some("junk")), 3);
+        assert_eq!(buffers_from(Some("2")), 2);
+        assert_eq!(buffers_from(Some(" 4 ")), 4);
+        assert_eq!(buffers_from(Some("1")), 2);
+        assert_eq!(buffers_from(Some("9")), 8);
     }
 }

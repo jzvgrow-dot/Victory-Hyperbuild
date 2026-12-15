@@ -126,6 +126,12 @@ impl Figures {
         self.budget.saturating_sub((self.budget / 32).max(MARGIN_LEAST))
     }
 
+    /// Whether the use is past the budget (a launch's lower one included).
+    /// A zero budget gives no usable limit. (As upstream vodka v0.7.3.)
+    pub(crate) fn over_budget(&self) -> bool {
+        self.budget != 0 && self.used > self.budget
+    }
+
     /// The free space the streamed textures' heaps are held at while the
     /// use is near the target (`crate::mips` `Store::trim`): what the
     /// textures of the next frames take with no heap made. A sixteenth of
@@ -389,6 +395,8 @@ pub(crate) fn pressure_tick(frame: u64) {
     if last == frame || PRESSURE_FRAME.compare_exchange(last, frame, Relaxed, Relaxed).is_err() {
         return;
     }
+    // The detile scratch pool's idle arenas (once a second at most).
+    crate::detile_gpu::tick();
     let Some((refused_total, used, budget)) = crate::pager::pressure_sample() else { return };
     let Ok(mut g) = PRESSURE.try_lock() else { return };
     let (p, seen) = &mut *g;
@@ -551,6 +559,17 @@ fn upscaler_on() -> bool {
     crate::rr::ready() || crate::dlssfg::generated_each() > 0
 }
 
+/// Where checking for stranded texture memory starts: past the copies'
+/// placement cap ([`placement_cap`]), or sooner, within 256 MiB of the
+/// target (`crate::detile_gpu`'s pool).
+pub(crate) fn compaction_threshold(f: Figures) -> u64 {
+    compaction_threshold_for(f, upscaler_on())
+}
+
+pub(crate) fn compaction_threshold_for(f: Figures, upscaler: bool) -> u64 {
+    f.target().saturating_sub(256 << 20).min(placement_cap(f.budget, upscaler))
+}
+
 fn placement_room() -> u64 {
     let mut look = LOOK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     refresh_look(&mut look);
@@ -587,6 +606,21 @@ pub(crate) fn tight_budget() -> bool {
         Some(&tight) => tight,
         None => figures().is_some_and(|f| *TIGHT.get_or_init(|| f.budget < SHARE_UNDER)),
     }
+}
+
+/// Whether the budget is a ceiling for the free space stranded in the
+/// streamed textures' heaps (`LARP_VRAM_BUDGET_ENFORCE`, on unless `0` or
+/// `off`): past the budget, where every heap made spills to the PC's
+/// memory, the heaps are compacted at less free space
+/// (`crate::texheap::compaction_wanted`), so emptied heaps go back to the
+/// system sooner. Textures the title shows are moved, never dropped; its
+/// settings and the levels it streams are not touched. Off: as before.
+pub(crate) fn enforce_budget() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        !std::env::var("LARP_VRAM_BUDGET_ENFORCE")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off"))
+    })
 }
 
 /// The budget under which the alias pool's host copies share memory

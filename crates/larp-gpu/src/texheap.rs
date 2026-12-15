@@ -312,12 +312,29 @@ pub(crate) fn relocate(host: &crate::host::Host, old: &ID3D12Resource) -> Option
 /// thins textures then.
 /// (LarpCity PR #5691: heap compaction.)
 pub(crate) fn compaction_wanted(heaps: u64, taken: u64, block: u64, card_over: bool) -> bool {
+    compaction_wanted_at(heaps, taken, block, card_over, past_budget())
+}
+
+/// Whether the card's use is past its budget and the budget is a ceiling
+/// for the heaps' free space (`crate::cardmem::enforce_budget`).
+fn past_budget() -> bool {
+    crate::cardmem::enforce_budget() && crate::cardmem::figures().is_some_and(|f| f.over_budget())
+}
+
+/// [`compaction_wanted`] with the card past its budget (`past_budget`) or
+/// not. Past it, every heap made spills to the PC's memory: two heaps' worth
+/// of free space is enough, one more than the allocator keeps empty of its
+/// own, and the quarter is not waited for.
+fn compaction_wanted_at(heaps: u64, taken: u64, block: u64, card_over: bool, past_budget: bool) -> bool {
     let free = heaps.saturating_sub(taken);
-    block != 0 && free >= block * COMPACT_SLACK_BLOCKS && (card_over || free * 4 >= heaps)
+    let slack = if past_budget { COMPACT_SLACK_BLOCKS_PAST_BUDGET } else { COMPACT_SLACK_BLOCKS };
+    block != 0 && free >= block * slack && (card_over || past_budget || free * 4 >= heaps)
 }
 
 /// [`compaction_wanted`]'s free space, in heaps. (LarpCity PR #5691.)
 const COMPACT_SLACK_BLOCKS: u64 = 3;
+/// The same past the budget ([`compaction_wanted_at`]).
+const COMPACT_SLACK_BLOCKS_PAST_BUDGET: u64 = 2;
 
 /// The pools' heaps, their count and bytes, and the bytes of all the
 /// allocator's heaps (the rest are heaps of one texture); `None` before
@@ -413,6 +430,25 @@ mod tests {
         // The allocator's own slack is never moved for.
         assert!(!super::compaction_wanted(40 * B, 38 * B, B, true));
         assert!(!super::compaction_wanted(10 * B, 0, 0, true));
+    }
+
+    #[test]
+    fn past_the_budget_two_heaps_of_slack_are_compacted() {
+        use super::compaction_wanted_at as at;
+        const B: u64 = 128 << 20;
+        // #871's 375 MB stranded under 128 MB heaps: waited for under the budget, taken past it.
+        let (heaps, taken) = (11 * B, 11 * B - (375 << 20));
+        assert!(!at(heaps, taken, B, true, false));
+        assert!(at(heaps, taken, B, true, true));
+        // The allocator's own empty heap alone is never moved for.
+        assert!(!at(40 * B, 39 * B, B, true, true));
+        assert!(at(40 * B, 38 * B, B, true, true));
+        // Under the budget, as before (the quarter, three heaps).
+        for (h, t, over) in [(20 * B, 19 * B, false), (37 * B, 16 * B, false), (40 * B, 38 * B, true), (31 * B, 30 * B, true)] {
+            let free = h - t;
+            assert_eq!(at(h, t, B, over, false), free >= 3 * B && (over || free * 4 >= h));
+        }
+        assert!(!at(10 * B, 0, 0, true, true));
     }
 
     unsafe extern "C" {

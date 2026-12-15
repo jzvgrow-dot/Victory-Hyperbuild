@@ -3035,6 +3035,34 @@ fn fast_trace_flags(top: bool, flags: u32) -> u32 {
     }
 }
 
+/// `LARP_RT_COPY_SUBSET` (on unless `0` or `off`). On: an inter-build
+/// barrier that only orders the builds' results (a level change or a
+/// result range used again) is scoped to the build destinations even when
+/// the builds use the title's scratch, which keeps its ranges in the batch
+/// until a barrier covers them ([`BuildBatch::push_why`]); and the position
+/// copies count those whose inputs are described as the last copy into the
+/// same range was ([`copy_repeats`]). Off: every inter-build barrier is
+/// global where a build uses the title's scratch, as before, uncounted.
+fn copy_subset_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        !std::env::var("LARP_RT_COPY_SUBSET")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off"))
+    })
+}
+
+/// [`copy_subset_on`]'s counts: the inter-build barriers by cause
+/// ([`BuildWait`]: level, result, scratch), those scoped where they were
+/// global before, the copies (bottom levels) and their triangles whose
+/// inputs were described as the last copy into the same range was.
+static BUILD_WAITS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+const W_LEVEL: usize = 0;
+const W_RESULT: usize = 1;
+const W_SCRATCH: usize = 2;
+const W_SCOPED: usize = 3;
+const W_REPEATS: usize = 4;
+const W_REPEAT_TRIANGLES: usize = 5;
+
 /// Whether a structure stays eligible for `COMPACT` copies after a build or in-place update.
 /// An in-place update's D3D12 call has `ALLOW_COMPACTION` stripped (no post-build query on an
 /// update, avoiding NVIDIA hangs), but the structure keeps the compactability and compacted
@@ -4000,7 +4028,38 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
                 Ok(title) => title,
                 Err(offset) => base + offset,
             };
-            if batch.as_mut().is_some_and(|batch| {
+            if copy_subset_on() {
+                // A barrier that orders only results covers the destinations (and the layer's
+                // scratch); the title's scratch ranges stay in the batch until a barrier
+                // covers them, the global one a scratch range used again brings.
+                let why = batch.as_mut().map_or(BuildWait::None, |batch| {
+                    batch.push_why(
+                        jobs[*k].top,
+                        desc.DestAccelerationStructureData,
+                        result_size,
+                        desc.ScratchAccelerationStructureData,
+                        scratch_size,
+                        !title_scratch,
+                    )
+                });
+                let counted = match why {
+                    BuildWait::None => None,
+                    BuildWait::Level => Some(W_LEVEL),
+                    BuildWait::Result => Some(W_RESULT),
+                    BuildWait::Scratch => Some(W_SCRATCH),
+                };
+                if let Some(counted) = counted {
+                    BUILD_WAITS[counted].fetch_add(1, Ordering::Relaxed);
+                    if why == BuildWait::Scratch {
+                        l4.ResourceBarrier(&build_barriers(&build_resources, scratch.as_ref(), title_scratch));
+                    } else {
+                        if title_scratch {
+                            BUILD_WAITS[W_SCOPED].fetch_add(1, Ordering::Relaxed);
+                        }
+                        l4.ResourceBarrier(&uav_barriers_or_global(build_resources.iter().chain(scratch.iter())));
+                    }
+                }
+            } else if batch.as_mut().is_some_and(|batch| {
                 batch.push(
                     jobs[*k].top,
                     desc.DestAccelerationStructureData,
@@ -4080,7 +4139,63 @@ struct BuildBatch {
     scratch: BTreeMap<u64, u64>,
 }
 
+/// Why a build cannot overlap the builds before it in a [`BuildBatch`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BuildWait {
+    None,
+    /// The level changes: a top level reads bottom levels built before it,
+    /// and a bottom level after it may be one the top level read.
+    Level,
+    /// Its result range overlaps one built since the last barrier.
+    Result,
+    /// Its scratch range overlaps one used since the last barrier that
+    /// covered scratch.
+    Scratch,
+}
+
 impl BuildBatch {
+    /// [`Self::push`] with the cause, where a barrier for a level or a
+    /// result covers the scratch only when `scratch_covered` (no build uses
+    /// the title's scratch, whose resource such a barrier does not name):
+    /// the scratch ranges are otherwise kept. The ranges kept are disjoint
+    /// (a range is added only when it overlaps none), so the one starting
+    /// last before a range's end is the only one that can overlap it: the
+    /// check is exact.
+    fn push_why(
+        &mut self,
+        top: bool,
+        dest: u64,
+        result_size: u64,
+        scratch: u64,
+        scratch_size: u64,
+        scratch_covered: bool,
+    ) -> BuildWait {
+        let dest_end = dest.saturating_add(result_size.max(1));
+        let scratch_end = scratch.saturating_add(scratch_size.max(1));
+        let overlaps = |ranges: &BTreeMap<u64, u64>, at, end| {
+            ranges.range(..end).next_back().is_some_and(|(_, &last_end)| at < last_end)
+        };
+        let why = if overlaps(&self.scratch, scratch, scratch_end) {
+            BuildWait::Scratch
+        } else if overlaps(&self.results, dest, dest_end) {
+            BuildWait::Result
+        } else if self.top.is_some_and(|old| old != top) {
+            BuildWait::Level
+        } else {
+            BuildWait::None
+        };
+        if why != BuildWait::None {
+            self.results.clear();
+            if why == BuildWait::Scratch || scratch_covered {
+                self.scratch.clear();
+            }
+        }
+        self.top = Some(top);
+        self.results.insert(dest, dest_end);
+        self.scratch.insert(scratch, scratch_end);
+        why
+    }
+
     /// Adds a build and says whether a UAV barrier must precede it.
     fn push(&mut self, top: bool, dest: u64, result_size: u64, scratch: u64, scratch_size: u64) -> bool {
         let dest_end = dest.saturating_add(result_size.max(1));
@@ -4137,8 +4252,10 @@ mod uav_barrier_tests {
 #[cfg(test)]
 mod build_batch_tests {
     use super::{
-        BuildBatch, InstanceBatch, InstanceWait, changed_position_views, instance_table, ordered_scratch_addresses, scratch_range,
+        BuildBatch, BuildWait, InstanceBatch, InstanceWait, changed_position_views, copy_repeats, instance_table,
+        ordered_scratch_addresses, scratch_range,
     };
+    use std::collections::HashMap;
     use std::sync::Arc;
 
     #[test]
@@ -4197,6 +4314,46 @@ mod build_batch_tests {
         assert!(batch.push(true, 0x2000, 0x100, 0xA000, 0x100));
         assert!(!batch.push(true, 0x2100, 0x100, 0xA100, 0x100));
         assert!(batch.push(false, 0x3000, 0x100, 0xB000, 0x100));
+    }
+
+    #[test]
+    fn scoped_build_barriers_keep_title_scratch_until_a_barrier_covers_it() {
+        // As `push` where the scratch is covered (the layer's).
+        let mut covered = BuildBatch::default();
+        assert_eq!(covered.push_why(false, 0x1000, 0x100, 0x8000, 0x100, true), BuildWait::None);
+        assert_eq!(covered.push_why(false, 0x1100, 0x100, 0x8100, 0x100, true), BuildWait::None);
+        assert_eq!(covered.push_why(false, 0x1200, 0x100, 0x8180, 0x100, true), BuildWait::Scratch);
+        assert_eq!(covered.push_why(true, 0x2000, 0x100, 0x8000, 0x100, true), BuildWait::Level);
+        assert_eq!(covered.push_why(true, 0x2000, 0x100, 0x9000, 0x100, true), BuildWait::Result);
+
+        // The title's scratch: a level change does not cover it, so a range of it
+        // used again before a covering barrier still waits, as scratch.
+        let mut title = BuildBatch::default();
+        assert_eq!(title.push_why(false, 0x1000, 0x100, 0x8000, 0x100, false), BuildWait::None);
+        assert_eq!(title.push_why(true, 0x2000, 0x100, 0x8100, 0x100, false), BuildWait::Level);
+        assert_eq!(title.push_why(true, 0x2100, 0x100, 0x8000, 0x100, false), BuildWait::Scratch);
+        // After the covering barrier the earlier ranges are free again.
+        assert_eq!(title.push_why(true, 0x2200, 0x100, 0x8100, 0x100, false), BuildWait::None);
+        // A result range used again: results only.
+        assert_eq!(title.push_why(true, 0x2100, 0x100, 0x8200, 0x100, false), BuildWait::Result);
+        assert_eq!(title.push_why(true, 0x2300, 0x100, 0x8000, 0x100, false), BuildWait::Scratch);
+
+        // The same sequence through `push` (the old path) barriers at the same builds.
+        let mut old = BuildBatch::default();
+        assert!(!old.push(false, 0x1000, 0x100, 0x8000, 0x100));
+        assert!(old.push(true, 0x2000, 0x100, 0x8100, 0x100));
+        assert!(!old.push(true, 0x2100, 0x100, 0x8000, 0x100));
+    }
+
+    #[test]
+    fn copy_inputs_repeat_only_with_the_same_range_and_description() {
+        let mut seen = HashMap::new();
+        assert!(!copy_repeats(&mut seen, 0x10, 0x100, 7));
+        assert!(copy_repeats(&mut seen, 0x10, 0x100, 7));
+        assert!(!copy_repeats(&mut seen, 0x10, 0x200, 7));
+        assert!(!copy_repeats(&mut seen, 0x10, 0x200, 8));
+        assert!(copy_repeats(&mut seen, 0x10, 0x200, 8));
+        assert!(!copy_repeats(&mut seen, 0x20, 0x200, 8));
     }
 }
 
@@ -4359,9 +4516,18 @@ fn write_copies(copies: &Copies, l: &HostList, jobs: &[Job], writes: &[(usize, A
     copies.triangles.bind(l);
     let align = |a: u64| (a & !15, (a & 15) as u32);
     let mut previous_views = None;
+    // (counted for the report's line: diagnostics)
+    let mut seen =
+        (cfg!(feature = "diagnostics") && copy_subset_on()).then(|| COPIED.lock().unwrap_or_else(|e| e.into_inner()));
     for (k, range) in writes {
         let job = &jobs[*k];
         let geometries = job.geometries.len() as u32;
+        let repeated = seen.as_mut().is_some_and(|seen| {
+            if seen.len() > 1 << 16 {
+                seen.clear();
+            }
+            copy_repeats(seen, job.dest, range.at, copy_description(job))
+        });
         let mut first = 0u32;
         for (g, d) in job.geometries.iter().enumerate() {
             let triangles = triangles_of(d);
@@ -4422,7 +4588,70 @@ fn write_copies(copies: &Copies, l: &HostList, jobs: &[Job], writes: &[(usize, A
         l.hold(Box::new(range.clone()));
         POS[X_WRITTEN].fetch_add(1, Ordering::Relaxed);
         POS[X_TRIANGLES].fetch_add(u64::from(first), Ordering::Relaxed);
+        if repeated {
+            BUILD_WAITS[W_REPEATS].fetch_add(1, Ordering::Relaxed);
+            BUILD_WAITS[W_REPEAT_TRIANGLES].fetch_add(u64::from(first), Ordering::Relaxed);
+        }
     }
+}
+
+/// The last copy of each bottom level (its destination): its range's offset and
+/// [`copy_description`] ([`copy_subset_on`]).
+static COPIED: std::sync::LazyLock<Mutex<HashMap<u64, (u64, u64)>>> = std::sync::LazyLock::new(Default::default);
+
+/// Whether the copy of the bottom level at `dest` into the range at `at`, of inputs
+/// described as `description`, repeats the last copy of it; remembered.
+fn copy_repeats(seen: &mut HashMap<u64, (u64, u64)>, dest: u64, at: u64, description: u64) -> bool {
+    seen.insert(dest, (at, description)) == Some((at, description))
+}
+
+/// A hash of what a bottom level's copy reads: each geometry's buffers' addresses, formats,
+/// counts and stride, and its transform's bytes (its address is the list's upload memory). It
+/// says nothing of the bytes at those addresses, which the GPU may have written since: a
+/// repeat is a candidate for skipping, never a proof (counted only).
+fn copy_description(job: &Job) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    for (g, d) in job.geometries.iter().enumerate() {
+        // SAFETY: triangle descriptions (`geometry` makes only those).
+        let t = unsafe { d.Anonymous.Triangles };
+        (
+            t.VertexBuffer.StartAddress,
+            t.VertexBuffer.StrideInBytes,
+            t.VertexCount,
+            t.VertexFormat.0,
+            t.IndexBuffer,
+            t.IndexFormat.0,
+            t.IndexCount,
+        )
+            .hash(&mut h);
+        match job.transforms.iter().find(|x| x.0 == g) {
+            Some((_, _, bytes)) => bytes.hash(&mut h),
+            None => (t.Transform3x4 != 0).hash(&mut h),
+        }
+    }
+    h.finish()
+}
+
+/// [`BUILD_WAITS`]' line, per frame over `frames` (with the report's, diagnostics).
+#[cfg(feature = "diagnostics")]
+fn build_waits_line(frames: f64) {
+    if !copy_subset_on() {
+        return;
+    }
+    let n: [u64; 6] = std::array::from_fn(|i| BUILD_WAITS[i].swap(0, Ordering::Relaxed));
+    let per = |i: usize| n[i] as f64 / frames;
+    tracing::debug!(
+        "  host ray tracing, per frame (LARP_RT_COPY_SUBSET): barriers between builds for a level change {:.2}, \
+         a result range again {:.2}, a scratch range again {:.2}; of those, scoped where they were global {:.2}; \
+         copies described as their last copy into the same range {:.2} ({:.0} triangles; still written)",
+        per(W_LEVEL),
+        per(W_RESULT),
+        per(W_SCRATCH),
+        per(W_SCOPED),
+        per(W_REPEATS),
+        per(W_REPEAT_TRIANGLES),
+    );
 }
 
 fn changed_position_views(previous: &mut Option<[u64; 4]>, current: [u64; 4]) -> [bool; 4] {
@@ -5736,6 +5965,7 @@ pub(crate) fn report(frames: f64) {
         lp(L_UNREADABLE),
         lp(L_TAKEN),
     );
+    build_waits_line(frames);
     {
         let (leases, leased, slabs, slab_bytes, own) = slab_counts();
         let mb = |b: u64| b as f64 / (1 << 20) as f64;
