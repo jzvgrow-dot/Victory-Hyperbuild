@@ -189,8 +189,11 @@ enum Backend {
 /// - While Intel XeSS FG is active (running its own XeLL pacer on a proxy swap
 ///   chain), pause raw NVAPI Reflex so the two sleepers do not fight over
 ///   mismatched DXGI present counts (#224).
-/// - While NVIDIA DLSS Frame Generation through Streamline is enabled, promote
-///   `Off` to `On` because DLSS-G requires Reflex.
+/// - While NVIDIA DLSS Frame Generation through Streamline is enabled, `Off`
+///   stays off: Streamline is given mode 0 with its markers, and its sleep is
+///   still called as it requires (at mode 0 it does not hold the thread for
+///   low latency). `LARP_REFLEX_FG_PROMOTE=1` promotes `Off` to `On` there,
+///   as before ([`fg_promotes`]).
 fn wanted_now() -> u8 {
     let wanted = WANTED.load(Relaxed);
     if crate::xefg::on() && !reflex_with_xefg() {
@@ -204,11 +207,31 @@ fn wanted_now() -> u8 {
         }
         return Mode::Off as u8;
     }
-    if wanted == Mode::Off as u8 && crate::streamline::active() && crate::dlssfg::dlss_wanted() {
-        Mode::On as u8
-    } else {
-        wanted
+    let fg = wanted == Mode::Off as u8 && crate::streamline::active() && crate::dlssfg::dlss_wanted();
+    let promote = fg && fg_promotes();
+    if fg && !promote {
+        static SAID: AtomicBool = AtomicBool::new(false);
+        if !SAID.swap(true, Relaxed) {
+            tracing::info!(
+                "Reflex: off as asked, with DLSS frame generation on: Streamline gets mode 0 and its markers, \
+                 and its sleep is called at mode 0 (LARP_REFLEX_FG_PROMOTE=1 turns Reflex on under frame generation)"
+            );
+        }
     }
+    under_fg(wanted, fg, promote)
+}
+
+/// `LARP_REFLEX_FG_PROMOTE=1`: Reflex asked to be off is turned on while DLSS
+/// frame generation runs through Streamline, as before.
+fn fg_promotes() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_REFLEX_FG_PROMOTE").is_ok_and(|v| v.trim() == "1"))
+}
+
+/// Whether [`wanted_now`] turns `wanted` into another mode while DLSS frame
+/// generation runs through Streamline (`fg`): only with `promote`.
+fn under_fg(wanted: u8, fg: bool, promote: bool) -> u8 {
+    if wanted == Mode::Off as u8 && fg && promote { Mode::On as u8 } else { wanted }
 }
 
 /// The calls while the mode is on. A change of what is asked for is given
@@ -519,22 +542,102 @@ pub(crate) fn submit_begin() {
     mark(api, frame, Kind::SubmitStart);
 }
 
+/// Whether a present's submission end and present markers stand where that
+/// work is (`LARP_REFLEX_MARKERS_LATE`: on unless `0` or `off`): the
+/// submission ends once the layer's present has sent its last list (frame
+/// generation's inputs and the copy to the swap chain's buffer), and the
+/// present's markers stand around the swap chain's `Present` alone
+/// ([`submission_sent`], [`present_call`], [`present_called`]). Off, both
+/// are marked as the present begins and its end as it returns, as before.
+fn markers_late() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        !std::env::var("LARP_REFLEX_MARKERS_LATE")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off"))
+    })
+}
+
+/// The markers the present being made still owes (late markers): its frame
+/// (0: none) and the next marker due, [`Kind::SubmitEnd`] to
+/// [`Kind::PresentEnd`]. Only the title's submit thread presents.
+static OWED_FRAME: AtomicU64 = AtomicU64::new(0);
+static OWED_NEXT: AtomicU8 = AtomicU8::new(0);
+
+/// The markers due from `next` up to and including `until`, in order.
+fn due(next: u8, until: Kind) -> impl Iterator<Item = Kind> {
+    [Kind::SubmitEnd, Kind::PresentStart, Kind::PresentEnd]
+        .into_iter()
+        .filter(move |k| *k as u8 >= next && *k as u8 <= until as u8)
+}
+
+/// Marks what the present owes up to and including `until`.
+fn owe_until(until: Kind) {
+    let frame = OWED_FRAME.load(Relaxed);
+    if frame == 0 {
+        return;
+    }
+    let next = OWED_NEXT.load(Relaxed);
+    if next > until as u8 {
+        return;
+    }
+    OWED_NEXT.store(until as u8 + 1, Relaxed);
+    if until as u8 == Kind::PresentEnd as u8 {
+        OWED_FRAME.store(0, Relaxed);
+    }
+    if let Some(api) = api() {
+        for kind in due(next, until) {
+            mark(api, frame, kind);
+        }
+    }
+}
+
 /// The title presents: the frame its submission ends and its present
-/// begins with, for [`present_end`]; 0 without the mode.
+/// begins with, for [`present_end`]; 0 without the mode. The frame is the
+/// one its present carries ([`presenting_frame`]) from here on.
 pub(crate) fn present_begin() -> u64 {
     let Some(api) = api() else { return 0 };
     let (frame, ticked) = submitting().current.take().unwrap_or_else(|| (number(), false));
     if ticked { &OF_A_TICK } else { &OF_THEIR_OWN }.fetch_add(1, Relaxed);
-    mark(api, frame, Kind::SubmitEnd);
-    mark(api, frame, Kind::PresentStart);
+    if markers_late() {
+        OWED_NEXT.store(Kind::SubmitEnd as u8, Relaxed);
+        OWED_FRAME.store(frame, Relaxed);
+    } else {
+        mark(api, frame, Kind::SubmitEnd);
+        mark(api, frame, Kind::PresentStart);
+    }
     PRESENTING.store(frame, Relaxed);
     frame
 }
 
-/// The present [`present_begin`] opened has been made.
+/// The layer's present has sent its last list before the swap chain's
+/// `Present`: the frame's submission ends here (late markers).
+pub(crate) fn submission_sent() {
+    owe_until(Kind::SubmitEnd);
+}
+
+/// The swap chain's `Present` is about to be called (late markers).
+pub(crate) fn present_call() {
+    owe_until(Kind::PresentStart);
+}
+
+/// The swap chain's `Present` has returned (late markers).
+pub(crate) fn present_called() {
+    owe_until(Kind::PresentEnd);
+}
+
+/// The present [`present_begin`] opened has been made. With late markers,
+/// what it still owes is marked now, in order: a present that returned
+/// before its `Present` (the layer's own frame generation shows the frame
+/// from its own thread; or it could not present) has its submission end and
+/// present markers here, as before.
 pub(crate) fn present_end(frame: u64) {
     PRESENTING.store(0, Relaxed);
-    if frame != 0
+    if frame == 0 {
+        return;
+    }
+    if OWED_FRAME.load(Relaxed) == frame {
+        owe_until(Kind::PresentEnd);
+    } else if !markers_late()
         && let Some(api) = api()
     {
         mark(api, frame, Kind::PresentEnd);
@@ -559,4 +662,35 @@ pub(crate) fn line() {
         NOT_RUN.swap(0, Relaxed),
         REFUSED.swap(0, Relaxed),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn markers_due_come_in_order_and_once() {
+        let names = |next, until| due(next, until).map(|k| k as u8).collect::<Vec<_>>();
+        assert_eq!(names(Kind::SubmitEnd as u8, Kind::SubmitEnd), [3]);
+        assert_eq!(names(Kind::PresentStart as u8, Kind::PresentStart), [4]);
+        assert_eq!(names(Kind::PresentEnd as u8, Kind::PresentEnd), [5]);
+        // An early return owes all three, in order.
+        assert_eq!(names(Kind::SubmitEnd as u8, Kind::PresentEnd), [3, 4, 5]);
+        // Past the end, nothing.
+        assert_eq!(names(Kind::PresentEnd as u8 + 1, Kind::PresentEnd), Vec::<u8>::new());
+        // A Present call with the submission end still owed marks both.
+        assert_eq!(names(Kind::SubmitEnd as u8, Kind::PresentStart), [3, 4]);
+    }
+
+    #[test]
+    fn off_under_frame_generation_is_promoted_only_when_asked() {
+        let [off, on, boost] = [Mode::Off as u8, Mode::On as u8, Mode::Boost as u8];
+        assert_eq!(under_fg(off, true, false), off);
+        assert_eq!(under_fg(off, true, true), on);
+        assert_eq!(under_fg(off, false, true), off);
+        for promote in [false, true] {
+            assert_eq!(under_fg(on, true, promote), on);
+            assert_eq!(under_fg(boost, true, promote), boost);
+        }
+    }
 }

@@ -15188,7 +15188,8 @@ impl Meter {
         crate::skinstat::line(frames);
         #[cfg(feature = "diagnostics")]
         crate::nullviews::line(frames);
-        crate::overlay::perf::second(card_clock_line(frames, ms), copy_mb);
+        let card_busy = card_clock_line(frames, ms);
+        crate::overlay::perf::second(card_busy, copy_mb);
         crate::hostmem::second();
         crate::heaps::second();
         crate::heapfeed::line(frames);
@@ -15358,8 +15359,9 @@ impl Meter {
             );
             tracing::info!(
                 "{fps:.1} fps, {ms:.1} ms/frame ({cpu:.1} ms preparing: copies {copy_ms:.1} ms {copy_mb:.1} MB; {gpu:.1} ms \
-                 on the GPU; {back_ms:.1} ms copying back {back_mb:.1} MB), {draws:.0} draws/frame; dropped per frame: \
-                 {dropped:.0} without a host pipeline ({making} being made), {indirect:.0} indirect executions",
+                 waiting on the GPU; {back_ms:.1} ms copying back {back_mb:.1} MB), {draws:.0} draws/frame; dropped per frame: \
+                 {dropped:.0} without a host pipeline ({making} being made), {indirect:.0} indirect executions; \
+                 card busy {card_busy:.0}% by its fence clock",
                 making = crate::pipeline::making(),
             );
             crate::cardzones::report();
@@ -15688,6 +15690,10 @@ impl Host {
                     0
                 }
             };
+            // The frame's last list is sent (with frame generation, its
+            // inputs went before, in `dlssfg::present`): Reflex's submission
+            // end, with late markers.
+            crate::reflex::submission_sent();
             #[cfg(feature = "diagnostics")]
             crate::passrec::rows_sent(rows, flown);
             if let Some(panel) = overlay {
@@ -15705,7 +15711,13 @@ impl Host {
                 }
                 let (sync_interval, flags) = present_params();
                 let present_t0 = std::time::Instant::now();
-                presented(p.swap_chain.Present(sync_interval, flags));
+                // Reflex's present markers around the `Present` alone (late
+                // markers; with DLSS-G this is Streamline's swap chain, which
+                // generates and presents inside the call).
+                crate::reflex::present_call();
+                let result = p.swap_chain.Present(sync_interval, flags);
+                crate::reflex::present_called();
+                presented(result);
                 note_hitch_us(HITCH_PRESENT, present_t0.elapsed().as_micros() as u64);
                 if xefg {
                     crate::xefg::after_present();
