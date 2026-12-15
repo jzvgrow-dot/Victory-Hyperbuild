@@ -9,15 +9,22 @@ of the base, and the measured record of every run — [RESULTS.md](RESULTS.md).
 No game files, shader caches, or pipeline libraries are committed here;
 you need your own copy of the game.
 
-Status as of **Dec 14, 2026**: the build is playable in-world on the
-target rig, mods load and run on it, and the frame-rate work is
-mid-program. The honest headline numbers, all measured and recorded
-below: **Series S profile settles ~19–23 fps rendered (≈38–47
-presented at DLSS FG 2x)** in the tested areas, with a 50-minute
-crash-free player session on record; **Series X profile at all-ultra
-settings settles 16.2–17.1 fps rendered (≈33–34 presented)** and is
-host-CPU-bound. **Stable presented 60 is not yet held** — raising and
-stabilising fps is the standing work.
+Status as of **Dec 14, 2026 (evening)**: the build is playable
+in-world on the target rig, mods load and run on it, and the
+frame-rate work is mid-program. **Release v0.1.0 is published** on
+this repo with the full build attached. The honest headline numbers,
+all measured and recorded below: **Series S profile settles ~16–19
+fps rendered (≈33–39 presented at DLSS FG 2x)** in the latest checks,
+with a 50-minute crash-free player session on record; **Series X
+profile at all-ultra settings settles 16.2–17.1 fps rendered (≈33–34
+presented)**. Where the frame goes depends on the configuration, and
+both halves are now measured: at maxed Series X 4K the frame is
+GPU-bound (card 98–100% busy, ~61 ms of GPU work across ~1,500
+passes); at Series S 1080p it is host-prep-bound (54.5 ms of CPU prep
+against ~24 ms of GPU work — and half that prep turned out to be the
+machine's own timer hardware, see round 7 below). **Stable presented
+60 is not yet held** — raising and stabilising fps is the standing
+work.
 
 ## Why this exists
 
@@ -25,10 +32,12 @@ The console build runs on unified memory with a GPU the game was written
 for. A PC port pays for every place the translation assumes that world:
 per-frame view construction, guest/host copies and copy-backs that wait
 on fences, shader translation overhead, submissions serialised behind
-locks. Measured on this project, the dominant cost is not moving bytes —
-it is host CPU work around the GPU. On the Series X run below, the GPU
-side of a ~60 ms frame is ~6 ms; the rest is host-side. That is the
-cost this build attacks, in the open, with the numbers published.
+locks. Measured on this project, the cost moves with the configuration:
+maxed-out 4K saturates the GPU itself, while at 1080p the dominant cost
+is host CPU work around the GPU — including, on this test rig, tens of
+milliseconds per frame spent inside the operating system's own timer
+calls. That is the cost this build attacks, in the open, with the
+numbers published.
 
 The long game: a working, public, improving PC build is pressure. A
 native PC release is how this game gets the build it deserves — every
@@ -92,8 +101,62 @@ What this project changed on top of the base, in the tree today:
     report-only instrumentation in sendprep/queue counting what a
     real small-call coalescing pass could bank, before that pass is
     built.
-  - Landed Dec 14, 2026. **Its verification runs have not happened
-    yet** — no performance claim is made for it until they do.
+  - Landed Dec 14, 2026, and **verified the same day**: worth
+    ~5.4 ms/frame on the Series X profile (sendprep gain 7.26 ms with
+    the patch on vs 1.86 ms off, zero order violations). The
+    coalescer counters read zero across the board, so the coalescing
+    pass itself will not be built — that question is closed on
+    evidence.
+
+- **FPS rounds 2–5 (Dec 14, 2026)** — a sequence of measured,
+  kill-switched fixes: a GI ultra-mode correction
+  (`LARP_GI_ULTRA_FIX=0`), hair tile shadows (`LARP_HAIR_TILE_SHADOWS=off`),
+  a widened fresh-frames window in the ray-tracing path, DirectStorage
+  prefetch, a HostList card-list reset and a session-long driver-cache
+  trim aimed at the memory footprint (the follow-up probe showed the
+  ~36 GB plateau is load-phase resident allocation, not a leak — the
+  reset stays because it is correct, not because it shrank anything),
+  Reflex markers moved to the true frame boundaries, and
+  `LARP_REFLEX=off` honoured under frame generation.
+- **Pacing A/B verdict (Dec 14, 2026)** — with frame generation and
+  Reflex off, the card sits 98–100% busy at maxed Series X: the 4K
+  frame is genuinely GPU-bound, and the Reflex/DLSS-G hold suspected
+  earlier is cleared. The same test confirmed the swap chain runs
+  without tearing at 4K because the oversized output disables it.
+- **v0.7.3 absorb pack (Dec 14, 2026)** — four of five patches from
+  the upstream v0.7.3 line, absorbed and gated as one landing:
+  subrender worker scaling, audio XMA stability, a hooks watchdog
+  lock-retry, and thin-pacing defaults. The fifth (a detile scratch
+  pool) failed its gate against this tree's memory manager and was
+  pulled the same hour; it returned, re-ported, in round 6.
+- **FPS round 6 (Dec 14, 2026)** — the detile scratch pool re-ported
+  onto this tree's card-memory manager (`LARP_DETILE_POOL=0` restores
+  the fixed pool); texture-heap compaction that engages past the
+  DXGI VRAM budget (`LARP_VRAM_BUDGET_ENFORCE=0`; honest scope:
+  hundreds of MB — the 4K overcommit is the title's own demand at
+  these settings); ray-tracing build barriers scoped to their build
+  destinations instead of going global; and the swap-chain buffer
+  count default raised to 3, the RTX 40-series tuning (the previous
+  default of 2 was RTX 50 flip-metering tuning).
+- **FPS round 7 (Dec 14, 2026)** — the timer round. A full anatomy of
+  a play check (Antigravity Task 006) found this rig's performance
+  counter running on HPET hardware, so every `Instant::now()` in the
+  layer traps into the kernel (~1 µs single-threaded, ~10–30 µs
+  across the recording threads): ~128,000 timer calls per frame,
+  ~27 ms of it inside 1,287 tiny fill steps. Round 7 moves the
+  hot-path timers to an invariant-TSC clock (`LARP_RDTSC_TIMERS=0`
+  restores the system clock exactly) and adds
+  `LARP_DIAG_HASH_CHECK=0` to skip the diagnostics build's
+  ~20 ms/frame BLAKE3 verification sweeps. Landed; its gate and play
+  check are the next runs on the list, judged on whole-interval
+  figures (`prep_ms`), not the per-call counters.
+- **Launcher (Dec 14, 2026)** — Xanax branding and icon throughout; a
+  splash screen and a full intro video at startup, both unskippable,
+  with loading running underneath them; the built-in updater points
+  only at this repository (the upstream mirror source is removed);
+  and a guard so the launcher can never mistake itself for the game
+  binary — the two executables' names differ only by case, and a
+  bare staging folder once made it launch copies of itself.
 
 Deliberately not ported: the previous fork's epoch cache. The base
 instruments descriptor makes and allocator resets natively; the port
@@ -143,10 +206,17 @@ generation 2x. Player-reported figures are marked (player-reported).
 | 19 | Mandy-love load test | Series S, VISE | Load PASS — VISE loaded=6 failed=0; character swap unverified. (The desktop blue-screened at 21:57 MST that night, minutes after this run — VIDEO_TDR_FAILURE; see the correction in RESULTS.md) |
 | 20 | LarpFPV load test (Dec 14) | Series S, FG 2x | **Load PASS** — drone presets, vJoy input, motor audio, settings window, Present observed; in-world 29.7–32.6 rendered, 0 dropped. Flight controls not yet exercised |
 | 21 | Mandy-love re-run (Dec 14) | Series S, VISE | Load PASS 6/6; in-world 29.6–37.0 rendered; screenshot HUD 73.2 presented; in-world scene proven, the swap itself unproven |
-| 22 | Series X diag run (Dec 14) | Series X, all-ultra, DLSS ultra quality, draw_scale 150%, 3840×2160, FG 2x | **Series X in-world verified** — settled 16.2–17.1 rendered (≈33–34 presented), ~9,300 draws/frame, 0 dropped; GPU ~6 ms of the ~60 ms frame: host-bound |
+| 22 | Series X diag run (Dec 14) | Series X, all-ultra, DLSS ultra quality, draw_scale 150%, 3840×2160, FG 2x | **Series X in-world verified** — settled 16.2–17.1 rendered (≈33–34 presented), ~9,300 draws/frame, 0 dropped. (Its "GPU ~6 ms" figure was the wait metric, not GPU work; runs 26–27 supersede the anatomy) |
 | 23 | PGO training run 1 (Dec 14) | Instrumented build | In-world 8.9–10.6 rendered (instrumentation overhead); no profile file produced |
 | 24 | PGO training run 2 | Instrumented, profile path set | In-world 8.3–11.8 rendered; profile file created but stayed 0 bytes |
 | 25 | PGO training run 3 | Instrumented, continuous mode | In-world 7.6–11.3 rendered; profile full-size (13,216,240 B) but merge failed — "truncated profile data". PGO still open |
+| 26 | Pacing A/B (Dec 14) | Series X maxed, 4K | Run A (FG + Reflex on): settled 14.0 rendered, card 84–92% busy. Run B (FG + Reflex off): 15.4–16.3 rendered, card 98–100% busy. **Verdict: genuinely GPU-bound at maxed 4K**; the Reflex/DLSS-G hold is cleared |
+| 27 | GPU pass anatomy (Task 005) | Series X maxed, 4K, log-mined | ~61 ms/frame of GPU work across ~1,400–1,600 passes (top 5 only ~19% — a long tail); compute queue 0.000 ms (everything rides the graphics queue); VRAM overcommitted ~4.1–4.5 GB over the DXGI budget |
+| 28 | Absorb-pack play check (Dec 14) | Series S profile, 1920×1080 output, DLSS FG 2x | No crash; settled mean ~16.3 rendered (~33 presented). Task 006 anatomy of this run: **100% host-prep-bound** — 54.5 ms prep vs ~23.9 ms GPU, card 38% busy; ~27 ms of the prep is HPET timer traps, ~21 ms is diagnostics hash sweeps. VRAM fine at 1080p (1.0 GB headroom) |
+| 29 | AC-376 probe 4 (Dec 14) | Registry build + test mod, FG 2x | **Seam A proven**: the base-owned composite word matched on 171 of 171 readbacks under DLSS FG 2x. The external test mod's marker tallied 0 — later shown to be never drawn (run 30) |
+| 30 | AC-376 probe 5 | Instrumented test mod, FG 2x | The marker was **never built**: `CreateCommittedResource` failed with E_INVALIDARG (sample count 0 in the test mod's own descriptor). Seam A re-confirmed 118/118; no crash |
+| 31 | AC-376 probe 6 | Fixed test mod, FG 2x | Marker built and drawn every callback; readbacks 57,600/57,600 through the picker and world load, then 0 in settled play while callbacks continued — the settled-phase readback samples a different surface. Seam A re-confirmed 136/136 |
+| 32 | Round 6 play check (Dec 14) | Series S profile, 1920×1080, DLSS FG 2x | **No crash**; 124 in-world samples, mean 18.1 rendered, last-20 mean 19.4 (≈36–39 presented); 10,537 frames presented; private memory 28.8 GB at close (load-phase resident, see round 4 note) |
 
 ## Mod compatibility
 
@@ -178,13 +248,22 @@ The fix in the tree is the callback registry described under
 Architecture. Its mechanism is proven live: a first-party test mod
 registered through the loader handshake and its callback fired on
 every presented frame — 156,300 times over a full FG-off run and
-126,300 under FG 2x, zero crashes (runs 10–11). What is **not** yet
-proven is the marker's visibility in the presented frame: strict
-pixel scans of correct game-window captures read 0 marker pixels,
-including at a 480×120 marker size (runs 11–12). The next step is
-in-engine readback instrumentation. AC-376 stays open until the
-marker — or a real mod menu through the registry — is seen in the
-presented output.
+126,300 under FG 2x, zero crashes (runs 10–11).
+
+Two Dec 14 evening results move this forward. **Seam A — the
+base-owned composite route — is proven**: in-engine readback of the
+presented surface matched the expected word on 171 of 171 samples
+under FG 2x (run 29), re-confirmed 118/118 and 136/136 since. And
+the external test mod's long run of zero tallies turned out to be
+the test mod's own bug, not the seam: its marker resource was never
+created (an invalid sample count, E_INVALIDARG — run 30). With that
+fixed, the marker drew on every callback and read back perfectly
+through the picker and world load (57,600/57,600 — run 31). What
+remains open is narrower than it was: in settled in-world play the
+readback samples a different surface than the one the marker lands
+on, so the open step is a buffer-identity diagnosis of the settled
+phase. AC-376 stays open until a real mod menu through the registry
+is seen in settled presented output.
 
 ## Configuration
 
@@ -215,15 +294,28 @@ The configuration the current numbers were measured under:
 
 - **Stable presented 60: NOT yet held.** Best settled windows so far
   are ≈44–47 presented (Series S, run 4) and ≈33–34 presented
-  (Series X all-ultra, run 22). The frame budget says where the time
-  goes: on Series X the GPU is ~6 ms of a ~60 ms frame — the rest is
-  host CPU work. That is what the CPU-submit patch (landed, awaiting
-  verification runs) and PGO (below) attack.
-- **AC-375 PGO: in progress, blocked on profile capture.** Three
-  instrumented training runs are on record (runs 23–25); a mergeable
-  profile has not yet been captured, so no profile-use build and no
-  PGO claim exist yet.
-- **AC-376: mechanism proven, visual proof open** (see above).
+  (Series X all-ultra, run 22). The frame budget is now measured on
+  both configurations: maxed 4K is GPU-bound across ~1,500 passes
+  (run 27), and 1080p is host-prep-bound — which is what the
+  CPU-submit patch (verified, ~5.4 ms/frame) and the round 7 timer
+  work attack.
+- **Round 7 measurement: owed.** The rdtsc timers and the hash-check
+  switch are landed; the gate build and the play check that reads
+  `prep_ms` before/after (plus same-exe A/Bs of both switches) are
+  the next runs. Task 006's prediction is 25–38 ms/frame of timer
+  cost plus ~20 ms of sweeps on this rig — a prediction, not a claim,
+  until the runs land.
+- **The rig's timer hardware:** this machine's boot configuration
+  forces the performance counter onto HPET, the slowest clock source
+  it has. Every diag number recorded on this rig carries that tax;
+  changing the boot setting is the machine owner's call and has been
+  flagged to him with the measured estimate.
+- **AC-375 PGO: parked.** Three instrumented training runs are on
+  record (runs 23–25); every exit route bypassed the profile flush
+  and no mergeable profile was captured. Parked by decision — no
+  more time goes into the flush without new evidence.
+- **AC-376: Seam A proven; Seam C down to a buffer-identity
+  question** (see above).
 - **AC-380 fluid-medium vehicle physics: open.** Boats snap/rotate
   without water-physics feel and aircraft do not gain lift (noted by
   the player in run 14; cars unaffected). The Dec 14 Series X run
@@ -231,21 +323,22 @@ The configuration the current numbers were measured under:
   every sampled segment — but exercised no water segment, so no
   verdict is claimed. The code-reading lane is exhausted; the next
   step is a diagnostic run that actually puts a boat in the water.
-- **CPU-submit patch verification: owed.** Default /
-  `LARP_RECORD_ORDER=report` / `=0` runs on the Series X profile
-  under the 10-minute in-world protocol, watching the reorder
-  counters (`lists_known` must climb above 0) and the correctness
-  tripwires (order violations, sent-with-unsent-dependency — both
-  must stay 0).
 - **Mod pass: continuing.** 126 catalogue mods is the full list; the
   first five are closed (VISE works, Kerosene runs, Menyoo works
   FG-off, both launchers superseded) and the Fun-category pass is
   under way (LarpFPV and Mandy-love above). Online/co-op mods get
   explicit verification; every runtime gap they expose becomes
   numbered work.
-- **Listing status:** not yet listed on PortWatch (issue #286 open,
-  no maintainer reply as of Dec 14). The numbers above are the
-  listing case; nothing about them is rounded up.
+- **Listing status:** release **v0.1.0 is live** on this repo with
+  the full build attached (zip + SHA256SUMS, digests verified after
+  upload). PortWatch: the original repo was archived Dec 11, 2026;
+  the listing request now stands as a comment on the successor repo's
+  issue #31. XSEmu PR #732 and AmericasLauncher PR #934 are open.
+  ViceLauncher closed PR #261 — they only list ports that Build
+  Watch puts up — so the prepared BuildWatch submission is now the
+  path into both; it is written and waiting on a one-time Discord
+  sign-in. Not yet listed anywhere; the numbers above are the
+  listing case, and nothing about them is rounded up.
 
 ## Rules of the repo
 
