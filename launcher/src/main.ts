@@ -4070,7 +4070,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
 }
 
 /* ============================================================================
- * Auto-Updater (GitHub Releases, git.gtahub.st mirror)
+ * Auto-Updater (GitHub Releases, jzvgrow-dot/Xanax only)
  * ============================================================================ */
 
 // Lock the editable regions, keeping the progress banner and window buttons
@@ -4111,7 +4111,7 @@ function drawUpdateUi(): void {
       railBtn.title = t('Xanax v{0} is available — click to install', updateInfo.latestVersion)
     } else {
       railBtn.innerHTML = `<span class="rail-update-ver">v${esc(version)}</span><span class="rail-update-label">${tx('Check updates')}</span>`
-      railBtn.title = t('Xanax v{0} — check for updates (GitHub, mirror git.gtahub.st)', version)
+      railBtn.title = t('Xanax v{0} — check for updates (GitHub)', version)
     }
   }
 
@@ -4795,7 +4795,7 @@ function mountShell(): void {
                 <span class="rail-link-text"><strong>${tx('Support Xanax')}</strong><small>${tx('Buy me a Ko-fi')}</small></span>
               </button>
             </div>
-            <button type="button" class="rail-update-btn" id="rail-update-btn" data-action="check-update" title="${tx('Check for updates (GitHub, mirror git.gtahub.st)')}">
+            <button type="button" class="rail-update-btn" id="rail-update-btn" data-action="check-update" title="${tx('Check for updates (GitHub)')}">
               <span class="rail-update-ver">v0.2.0</span>
               <span class="rail-update-label">${tx('Check updates')}</span>
             </button>

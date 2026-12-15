@@ -252,7 +252,7 @@ impl Config {
                     dir.join("bin").join("larp.exe"),
                 ]
             })
-            .find(|file| file.is_file())
+            .find(|file| file.is_file() && !is_launcher_self(file))
             .unwrap_or_default();
         let bindings = from_env("LARP_MNK_BINDINGS").unwrap_or_else(|| {
             let file = game_dir.join("bindings.ini");
@@ -537,7 +537,32 @@ pub fn validate_path(key: &str, path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// True when `candidate` is this launcher's own executable. The game
+/// binary (xanax.exe) and the launcher (Xanax.exe) differ only by case,
+/// so in a folder holding only the launcher the sibling lookup lands on
+/// the launcher itself — and the launcher must never launch itself as
+/// the game (Dec 14, 2026: a bare staging folder produced a self-spawn
+/// loop of hundreds of copies).
+fn is_launcher_self(candidate: &Path) -> bool {
+    let Ok(current) = std::env::current_exe() else {
+        return false;
+    };
+    match (candidate.canonicalize(), current.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => candidate
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("Xanax.exe"))
+            && candidate.parent() == current.parent(),
+    }
+}
+
 pub fn migrate_core_exe(paths: &mut Paths, beside: Option<&Path>) -> bool {
+    // A config saved by a build without the self-guard can already point
+    // at the launcher itself; clear it so the resolution below re-runs.
+    if !paths.larp_exe.as_os_str().is_empty() && is_launcher_self(&paths.larp_exe) {
+        paths.larp_exe = PathBuf::new();
+    }
     let is_legacy_name = paths
         .larp_exe
         .file_name()
@@ -547,7 +572,7 @@ pub fn migrate_core_exe(paths: &mut Paths, beside: Option<&Path>) -> bool {
         && let Some(parent) = paths.larp_exe.parent()
     {
         let sibling = parent.join("xanax.exe");
-        if sibling.is_file() {
+        if sibling.is_file() && !is_launcher_self(&sibling) {
             paths.larp_exe = sibling;
             return true;
         }
@@ -556,7 +581,7 @@ pub fn migrate_core_exe(paths: &mut Paths, beside: Option<&Path>) -> bool {
         && let Some(dir) = beside
     {
         let beside_vodka = dir.join("xanax.exe");
-        if beside_vodka.is_file() {
+        if beside_vodka.is_file() && !is_launcher_self(&beside_vodka) {
             paths.larp_exe = beside_vodka;
             return true;
         }

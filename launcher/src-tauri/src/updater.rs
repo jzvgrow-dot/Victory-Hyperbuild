@@ -22,9 +22,11 @@ pub use history::previous_releases;
 
 pub const REPO: &str = "jzvgrow-dot/Xanax";
 
-/// Where releases are published. GitHub is asked first; the mirror on
-/// git.gtahub.st (Forgejo, same release JSON shape) is used when GitHub
-/// cannot be reached or its download fails.
+/// Where releases are published: this project's own GitHub repo
+/// (jzvgrow-dot/Xanax) is the only source. The second source is a
+/// retry of the same repo, kept so a transient GitHub failure still
+/// resolves. (Jake's ruling, Dec 14, 2026: the updater points at
+/// jzvgrow-dot/Xanax — the upstream vodka Forgejo mirror is gone.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     GitHub,
@@ -35,21 +37,21 @@ impl Source {
     fn name(self) -> &'static str {
         match self {
             Source::GitHub => "GitHub",
-            Source::Mirror => "git.gtahub.st",
+            Source::Mirror => "GitHub",
         }
     }
 
     fn api(self) -> &'static str {
         match self {
             Source::GitHub => "https://api.github.com/repos/jzvgrow-dot/Xanax/releases",
-            Source::Mirror => "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases",
+            Source::Mirror => "https://api.github.com/repos/jzvgrow-dot/Xanax/releases",
         }
     }
 
     fn page(self) -> String {
         match self {
             Source::GitHub => format!("https://github.com/{REPO}/releases"),
-            Source::Mirror => "https://git.gtahub.st/skuza/vodka/releases".to_owned(),
+            Source::Mirror => format!("https://github.com/{REPO}/releases"),
         }
     }
 }
@@ -72,7 +74,7 @@ pub struct UpdateInfo {
     pub asset_url: Option<String>,
     pub asset_size: Option<u64>,
     pub checksums_url: Option<String>,
-    /// Which release host this came from ("GitHub" or "git.gtahub.st").
+    /// Which release host this came from ("GitHub").
     pub source: String,
 }
 
@@ -247,7 +249,6 @@ fn allowed_update_url(url: &str) -> bool {
             | "objects.githubusercontent.com"
             | "release-assets.githubusercontent.com"
             | "uploads.github.com"
-            | "git.gtahub.st"
     )
 }
 
@@ -285,12 +286,13 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
-/// The latest release, from GitHub or, when GitHub fails, from the mirror.
+/// The latest release, from this project's GitHub repo; a failed first
+/// attempt is retried once against the same repo.
 pub fn check() -> Result<UpdateInfo> {
     match check_source(Source::GitHub) {
         Ok(info) => Ok(info),
         Err(github) => check_source(Source::Mirror).map_err(|mirror| {
-            anyhow!("Could not check for updates. GitHub: {github:#}. git.gtahub.st: {mirror:#}")
+            anyhow!("Could not check for updates. GitHub: {github:#}. GitHub retry: {mirror:#}")
         }),
     }
 }
@@ -554,19 +556,19 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
     };
     let package = match download(&info) {
         Ok(package) => package,
-        // GitHub answered the check but the download failed: take the same
-        // version from the mirror, verified against the mirror's checksums.
+        // GitHub answered the check but the download failed: retry the same
+        // version from the same repo, verified against its checksums.
         Err(github) if info.source == Source::GitHub.name() => {
             let mirror = history::release(Source::Mirror, Some(&format!("v{}", info.latest_version))).map_err(|e| {
-                anyhow!("Download from GitHub failed ({github:#}); the mirror could not be reached either ({e:#})")
+                anyhow!("Download from GitHub failed ({github:#}); the retry could not be reached either ({e:#})")
             })?;
             ensure!(
                 mirror.latest_version == info.latest_version,
-                "Download from GitHub failed ({github:#}); the mirror does not have v{} yet",
+                "Download from GitHub failed ({github:#}); the retry does not have v{} yet",
                 info.latest_version
             );
             let package = download(&mirror)
-                .with_context(|| format!("GitHub download failed ({github:#}), then mirror download failed"))?;
+                .with_context(|| format!("GitHub download failed ({github:#}), then the retry download failed"))?;
             info = mirror;
             package
         }
@@ -894,9 +896,9 @@ mod tests {
         ));
         assert!(!allowed_update_url("http://github.com/jzvgrow-dot/Xanax"));
         assert!(allowed_update_url(
-            "https://git.gtahub.st/attachments/0b5a598c-ceb8-453a-b96b-795148bcf850"
+            "https://release-assets.githubusercontent.com/abc/xanax-win64.zip"
         ));
-        assert!(!allowed_update_url("https://git.gtahub.st.evil.example/x.zip"));
+        assert!(!allowed_update_url("https://github.com.evil.example/x.zip"));
         assert!(!allowed_update_url("https://evil.example.com/xanax-win64.zip"));
     }
 
@@ -905,7 +907,7 @@ mod tests {
     #[ignore]
     fn mirror_release_is_usable() {
         let info = check_source(Source::Mirror).expect("mirror answers");
-        assert_eq!(info.source, "git.gtahub.st");
+        assert_eq!(info.source, "GitHub");
         assert!(info.asset_url.as_deref().is_some_and(allowed_update_url));
         assert!(info.checksums_url.as_deref().is_some_and(allowed_update_url));
         println!("mirror latest v{} {:?}", info.latest_version, info.asset_url);
