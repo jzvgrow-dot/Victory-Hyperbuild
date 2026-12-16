@@ -9,22 +9,32 @@ of the base, and the measured record of every run — [RESULTS.md](RESULTS.md).
 No game files, shader caches, or pipeline libraries are committed here;
 you need your own copy of the game.
 
-Status as of **Dec 14, 2026 (evening)**: the build is playable
+Status as of **Dec 15, 2026 (late)**: the build is playable
 in-world on the target rig, mods load and run on it, and the
 frame-rate work is mid-program. **Release v0.1.0 is published** on
 this repo with the full build attached. The honest headline numbers,
-all measured and recorded below: **Series S profile settles ~16–19
-fps rendered (≈33–39 presented at DLSS FG 2x)** in the latest checks,
-with a 50-minute crash-free player session on record; **Series X
-profile at all-ultra settings settles 16.2–17.1 fps rendered (≈33–34
-presented)**. Where the frame goes depends on the configuration, and
-both halves are now measured: at maxed Series X 4K the frame is
-GPU-bound (card 98–100% busy, ~61 ms of GPU work across ~1,500
-passes); at Series S 1080p it is host-prep-bound (54.5 ms of CPU prep
-against ~24 ms of GPU work — and half that prep turned out to be the
-machine's own timer hardware, see round 7 below). **Stable presented
-60 is not yet held** — raising and stabilising fps is the standing
-work.
+all measured and recorded below: the **Series S release build
+settles at 51.0 fps rendered (≈102 presented at DLSS FG 2x)** — the
+best number this project has recorded — with a sustained stretch at
+the 60 fps rendered cap (≈120 presented) inside the same run; the
+**Series X profile at maxed settings** (performance upscaler) has
+climbed across four measured rounds in one day — 26.7, 25.6, 27.3
+and **28.0 fps rendered settled**, with the walk segment at 30.7 —
+and at the ultra-quality upscaler (2960×1664 internal render) it
+settles at 19.5 rendered. Frame generation on the latest Series X
+run is no longer an assumption: Streamline's own counter reported
+**2 frames presented for every rendered frame on all 72 polls** of
+the run, so the 28.0 rendered was ≈56 presented. Card memory on
+that run peaked at 13,741 MB, under the 14,332 MB target — the
+over-budget problem that closed the previous day is fixed. Where
+the frame goes is measured on both halves: at maxed Series X the
+frame is the graphics queue's list work (~85% of the queue's wall
+time; every submission-side lane investigated since has closed on
+evidence — see rounds 14–20 below), and at Series S the host-prep
+cost that once dominated was the machine's own timer hardware
+(round 7). **A settled presented 60 at maxed Series X is not yet
+held** — raising Series X fps is the standing work, and it gates
+everything else, including any announcement.
 
 ## Why this exists
 
@@ -65,10 +75,17 @@ architecture (the larp D3D12 compatibility layer: guest Xbox Series
 title on Windows, Direct3D 12, Rust). Base tree: upstream v0.7.0
 (ad61e457) plus this project's own commits. GPL-3.0 throughout.
 
-**Naming (2026-12-14):** the game binary is `xanax.exe` and the
-launcher is Xanax throughout. Both were renamed from their upstream
-names (`vodka.exe`, VODKA) on 2026-12-14; run records below from
-before that date name the binary as it was built at the time.
+**Naming (2026-12-14, extended 2026-12-15):** the game binary is
+`xanax.exe` and the launcher is Xanax throughout. Both were renamed
+from their upstream names (`vodka.exe`, VODKA) on 2026-12-14; run
+records below from before that date name the binary as it was built
+at the time. On Dec 15 the launcher executable itself was renamed
+to `XanaxLauncher.exe` (the game core stays `xanax.exe`): the two
+names differing only by case is what let a bare staging folder make
+the launcher launch copies of itself, and the distinct name plus
+the self-launch guard closes that for good. The launcher ships as
+two portable copies, one per console profile, so a double-click
+carries the right profile with it.
 
 What this project changed on top of the base, in the tree today:
 
@@ -157,6 +174,66 @@ What this project changed on top of the base, in the tree today:
   and a guard so the launcher can never mistake itself for the game
   binary — the two executables' names differ only by case, and a
   bare staging folder once made it launch copies of itself.
+- **Why the splash and intro are unskippable (Dec 15, 2026)** — the
+  splash (1.6 s) and intro video (17.6 s) exist first as a
+  **shader-compilation warm-up window**: loading and compilation run
+  underneath them, so the player reaches the world with shaders
+  ready instead of hitching through the first minutes of play.
+  Branding is the second purpose, not the first. They are not
+  skippable because the work underneath them is not optional.
+- **FPS rounds 8–12 (Dec 14–15, 2026)** — residency and title-flag
+  work cut ray-tracing build cost (2.70 → 1.27 ms/frame class) and
+  the quality-profile VRAM overage from ~4.1–4.5 GB to ~1.6 GB;
+  copy waits restricted to tiled endpoints and a small VRAM
+  footprint cap (round 9); a partial RT build clamp and a
+  versioned-copies measuring slice (round 10); and a lease-lifetime
+  fix with a lease-relocation mechanism for RT structures (round 12,
+  `LARP_RT_LEASE_RELOC`, default on — the Dec 15 diagnostics runs
+  showed zero relocations in practice, so it stands as insurance,
+  not a cost).
+- **SUN_TILE_PACK (Dec 15, 2026)** — the dark-block tile corruption
+  players could see in-world is fixed and the fix is default-on:
+  in the by-eye A/B the black blocking was gone and standing fps
+  was unchanged (27.4 vs 27.5), and the default-on play check held
+  the 60.0 cap through its whole walk segment.
+- **FPS rounds 14–18 (Dec 15, 2026)** — a diagnostics-only measuring
+  campaign that closed the submission side of the frame on
+  evidence: a send-kind mask (round 14) killed the
+  publish-on-completion idea (0.038 of a possible ~1.84 ms/frame);
+  a reason split (round 16) put cross-queue waiting at 5.1% of its
+  category — lane closed; the not-yet-sent split (round 17) and the
+  stage split (round 18) showed the remaining submission cost is
+  diagnostics-only sweeps (72% of it), leaving a release-build
+  remainder of **0.318 ms/frame**. Submission cadence is closed as
+  a lever for release builds; the frame is the graphics queue's
+  list work itself.
+- **Round 19 — alias share (Dec 15, 2026)** — the card-memory
+  pools share one allocation on the Series X profile
+  (`LARP_ALIAS_SHARE=1`, the launcher's default for that profile
+  only). The grading run: settled **28.0 rendered**, walk 30.7,
+  card 13,388 MB in use against the 14,332 MB target — the
+  over-budget state from round 18 (15,136 MB) fixed at no fps
+  cost. Round 20's follow-up read put the peak at 13,741 MB,
+  never over.
+- **Round 20 (Dec 15, 2026)** — three verdicts and one more
+  measuring slice. Frame generation is **proven presenting**, not
+  just enabled: the proof field is Streamline's own
+  frames-actually-presented counter, and it read 2 per rendered
+  frame on every poll of the alias-share run (the one
+  "DLSS-G disabled" line in that log is timestamped after the
+  run's cap, from a probe window taking focus — outside every
+  measured window). The ~944 MB of card headroom the alias-share
+  run left is **banked, not spent**: below the target, every
+  limiter that could cost frames is idle, and the one capped
+  cache has an upside bounded far below a millisecond — the
+  headroom is the margin that keeps longer sessions off the
+  paging path. The diagnostics sweeps chased in round 18 are
+  **proven absent from release builds** (cfg-gated at the call
+  site and the definition). And a new report-only slice splits
+  each queue's card time exactly into the title's draws, the
+  title's dispatches, list starts and the layer's own work, so
+  the next round aims at the class that actually holds the
+  frame.
 
 Deliberately not ported: the previous fork's epoch cache. The base
 instruments descriptor makes and allocator resets natively; the port
@@ -178,7 +255,7 @@ Every run below was measured on the same machine:
 
 ## Run data
 
-Every run of the rebased build, Dec 13–14, 2026. Full entries with
+Every run of the rebased build, Dec 13–15, 2026. Full entries with
 conditions and log references: [RESULTS.md](RESULTS.md). "Rendered"
 is the title's frame rate; "presented" includes DLSS frame
 generation 2x. Player-reported figures are marked (player-reported).
@@ -217,6 +294,21 @@ generation 2x. Player-reported figures are marked (player-reported).
 | 30 | AC-376 probe 5 | Instrumented test mod, FG 2x | The marker was **never built**: `CreateCommittedResource` failed with E_INVALIDARG (sample count 0 in the test mod's own descriptor). Seam A re-confirmed 118/118; no crash |
 | 31 | AC-376 probe 6 | Fixed test mod, FG 2x | Marker built and drawn every callback; readbacks 57,600/57,600 through the picker and world load, then 0 in settled play while callbacks continued — the settled-phase readback samples a different surface. Seam A re-confirmed 136/136 |
 | 32 | Round 6 play check (Dec 14) | Series S profile, 1920×1080, DLSS FG 2x | **No crash**; 124 in-world samples, mean 18.1 rendered, last-20 mean 19.4 (≈36–39 presented); 10,537 frames presented; private memory 28.8 GB at close (load-phase resident, see round 4 note) |
+| 33 | Release-vs-diag check (Dec 14) | Series S profile, release build of the round-7 gate source, FG 2x | **Settled 51.0 rendered (≈102 presented)** — the build record; mean 53.1, with a sustained 60.0 rendered cap plateau (≈120 presented) for ~55 s. The same source in a diagnostics build ran 37.5: the diag layer costs ~13.5 fps at this profile |
+| 34 | Series X release check (Dec 14) | Series X, maxed settings, release build, FG 2x | Settled **30.6 rendered** at 3840×2160 output (1920×1088 internal render — the performance upscaler default), no crash — roughly double the pre-round-7 maxed Series X numbers |
+| 35 | FAST_TRACE on-arm (Dec 14) | Series S, release, RT fast-trace promotion on | Settled 49.5 rendered — **no gain** over the off arm; host prep up. Fast-trace promotion is not a win at this profile; default stays TlasOnly |
+| 36 | Round 8 quality run (Dec 15) | Series X maxed, upscaler ultra quality (2960×1664 render), release | Settled **19.5 rendered**; graphics queue 42.13 ms, compute 7.45 ms, RT builds 1.267 ms; card ~1.6 GB over budget in quality mode |
+| 37 | Diagnostics Run A (Dec 15) | Series X maxed, diag (round 12c gate) | Polls 16.1–17.9 rendered, no crash; zero lease relocations — round 12's mechanism is dormant insurance. (This run's input lesson — synthetic keystrokes dropped by an elevated game — is now standing protocol: all run input is elevated) |
+| 38 | Diagnostics Run B (Dec 15) | Series X, performance upscaler 0.50x, diag | Standing 27.5 rendered; verified walk segment 28.4; post-walk 30.6, peak 34.0 |
+| 39 | SUN_TILE_PACK A/B (Dec 15) | Series X, performance upscaler, fix on | **Black blocking gone by the player's eye**; standing 27.4 — the fix is fps-free. Walk clean |
+| 40 | SUNFLIP play check (Dec 15) | Series S profile, DLSS Performance-class + FG 2x, fix default-on | Pre-walk and walk segments held the **60.0 cap** throughout (12/12 walk samples); post-walk heavier area settled 26.9; no crash; player: "looked pretty clean" |
+| 41 | Clippy-cleanup play check (Dec 15) | Series X, performance upscaler, release | 116 samples, mean **26.4 rendered**, walk 23.8, no crash |
+| 42 | VImenu mod test (Dec 15) | Series X, performance upscaler, FG off, release | Mod loaded and ran (loader line + its .ini created); 215 in-world samples, mean **27.6 rendered**, no crash — verdict **works** (FG-off). Mod ledger: 35 of 126 |
+| 43 | Round 14 grading run (Dec 15) | Series X maxed, diag | Mean 23.1 rendered (diag); the send-kind split that closed the publish-on-completion lane (mip-only sends 0.038/frame) |
+| 44 | Round 16 measure run (Dec 15) | Series X maxed, diag | Standing settled **26.7 rendered**, walk 19.2; cross-queue share 5.1% — lane closed |
+| 45 | Round 17 measure run (Dec 15) | Series X maxed, diag | Standing settled **25.6 rendered**, walk 23.4; the not-yet-sent split that sized the last submission cost |
+| 46 | Round 18 measure run (Dec 15) | Series X maxed, diag | Standing settled **27.3 rendered**, walk 26.9; diagnostics sweeps = 72% of the remaining submission cost; release remainder 0.318 ms/frame — cadence lane closed. Card 15,136 MB — over target, which set up round 19 |
+| 47 | Alias-share run (Dec 15) | Series X maxed, diag, `LARP_ALIAS_SHARE=1` | Standing settled **28.0 rendered**, walk **30.7**; card 13,388 MB — **under the 14,332 MB target** at no fps cost. FG presenting proven on this run's log (2 presented per rendered frame, 72/72 polls — round 20) |
 
 ## Mod compatibility
 
@@ -233,6 +325,7 @@ run in RESULTS.md. The runtime loader reads `LARP_MODS_DIR`, then
 | Mandy-love (protagonist swap, VISE plugin) | **Load PASS** (6/6 plugins incl. mandy-love.asi, both tests); in-world play verified; the character swap itself not yet unambiguously captured — verdict stays load-level |
 | Menyoo (menu/spawner, test-only — closed binary, never packaged) | **Works with FG off** (menu visible, and 12/12 vehicle spawns in the player's 50-minute session); menu invisible under FG 2x — the AC-376 problem |
 | Kerosene | **Loads and runs** — loader chain verified end-to-end, state written in-run; F4 menu not visible (AC-376 surface) |
+| VImenu | **Works with FG off** — loaded on the release build (run 42), in-world mean 27.6 rendered over the full window, no crash. Its FG-on visibility rides the same AC-376 question as every external menu |
 | Third-party launchers (AmericasLauncher, MiniXS-Launcher) | **Superseded by ours** — the shipped launcher's mod manager covers their function |
 
 ### AC-376 — the overlay problem, stated plainly
@@ -292,24 +385,23 @@ The configuration the current numbers were measured under:
 
 ## Open items, stated plainly
 
-- **Stable presented 60: NOT yet held.** Best settled windows so far
-  are ≈44–47 presented (Series S, run 4) and ≈33–34 presented
-  (Series X all-ultra, run 22). The frame budget is now measured on
-  both configurations: maxed 4K is GPU-bound across ~1,500 passes
-  (run 27), and 1080p is host-prep-bound — which is what the
-  CPU-submit patch (verified, ~5.4 ms/frame) and the round 7 timer
-  work attack.
-- **Round 7 measurement: owed.** The rdtsc timers and the hash-check
-  switch are landed; the gate build and the play check that reads
-  `prep_ms` before/after (plus same-exe A/Bs of both switches) are
-  the next runs. Task 006's prediction is 25–38 ms/frame of timer
-  cost plus ~20 ms of sweeps on this rig — a prediction, not a claim,
-  until the runs land.
-- **The rig's timer hardware:** this machine's boot configuration
-  forces the performance counter onto HPET, the slowest clock source
-  it has. Every diag number recorded on this rig carries that tax;
-  changing the boot setting is the machine owner's call and has been
-  flagged to him with the measured estimate.
+- **Settled presented 60 at maxed Series X: NOT yet held.** The
+  Series S release build holds it in stretches (the 60.0 rendered
+  cap plateau, run 33) and maxed Series X stands at ≈56 presented
+  (28.0 rendered, FG proven presenting — run 47). Series X fps is
+  the gating work: no announcement, no wider push, until it is
+  higher. The frame there is the graphics queue's list work
+  (~85% of its wall time); every submission-side lane has closed
+  on evidence (rounds 14–20), and round 20's class split aims the
+  next round at whichever class — the title's draws, its
+  dispatches, list starts, or the layer's own work — actually
+  holds the milliseconds.
+- **Round 7 measurement: done.** The TSC clock fix took host prep
+  from 54.5 ms to ~3 ms/frame — the single biggest win of the
+  program — and the rig's boot configuration no longer forces the
+  HPET counter (performance counter verified at 10 MHz TSC,
+  Dec 15). The diagnostics hash sweeps it exposed are proven
+  absent from release builds (round 20).
 - **AC-375 PGO: parked.** Three instrumented training runs are on
   record (runs 23–25); every exit route bypassed the profile flush
   and no mergeable profile was captured. Parked by decision — no
@@ -323,17 +415,18 @@ The configuration the current numbers were measured under:
   every sampled segment — but exercised no water segment, so no
   verdict is claimed. The code-reading lane is exhausted; the next
   step is a diagnostic run that actually puts a boat in the water.
-- **Mod pass: continuing.** 126 catalogue mods is the full list; the
-  first five are closed (VISE works, Kerosene runs, Menyoo works
-  FG-off, both launchers superseded) and the Fun-category pass is
-  under way (LarpFPV and Mandy-love above). Online/co-op mods get
-  explicit verification; every runtime gap they expose becomes
-  numbered work.
+- **Mod pass: continuing.** 126 catalogue mods is the full list;
+  **35 of 126 are closed** (VISE works, Kerosene runs, Menyoo works
+  FG-off, VImenu works FG-off, both third-party launchers
+  superseded, the Fun-category pass under way — LarpFPV and
+  Mandy-love above). Online/co-op mods get explicit verification;
+  every runtime gap they expose becomes numbered work.
 - **Listing status:** release **v0.1.0 is live** on this repo with
   the full build attached (zip + SHA256SUMS, digests verified after
   upload). PortWatch: the original repo was archived Dec 11, 2026;
-  the listing request now stands as a comment on the successor repo's
-  issue #31. XSEmu PR #732 and AmericasLauncher PR #934 are open.
+  the listing request now stands as a follow-up on the successor
+  repo's issue #31. XSEmu PR #732 is open and mergeable.
+  AmericasLauncher PR #934 was closed Dec 15, 2026, and
   ViceLauncher closed PR #261 — they only list ports that Build
   Watch puts up — so the prepared BuildWatch submission is now the
   path into both; it is written and waiting on a one-time Discord
